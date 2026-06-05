@@ -32,3 +32,7 @@ Then depend on whichever product you need:
 
 In Xcode, add the package via **File ▸ Add Package Dependencies…** using the same
 URL and select the products you want.
+
+## License
+
+[MIT](LICENSE) © Scott Matthewman
