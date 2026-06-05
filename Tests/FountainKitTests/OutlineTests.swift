@@ -1,0 +1,86 @@
+//
+//  OutlineTests.swift
+//  FountainKitTests
+//
+//  Tests for the navigator outline extraction.
+//
+
+import Testing
+import Foundation
+@testable import FountainKit
+
+struct OutlineTests {
+
+    @Test func collectsSceneHeadingsAndSectionsInOrder() {
+        let text = """
+        # Act One
+
+        INT. HOUSE - DAY
+
+        Some action.
+
+        ## A Sequence
+
+        EXT. GARDEN - NIGHT
+        """
+        let outline = FountainParser.outline(from: text)
+        #expect(outline.map(\.title) == [
+            "Act One", "INT. HOUSE - DAY", "A Sequence", "EXT. GARDEN - NIGHT",
+        ])
+        #expect(outline.map(\.kind) == [
+            .section(level: 1), .scene, .section(level: 2), .scene,
+        ])
+    }
+
+    @Test func forcedSceneHeadingTitleHasPeriodStripped() {
+        let outline = FountainParser.outline(from: ".A SECRET ROOM")
+        #expect(outline.count == 1)
+        #expect(outline.first?.title == "A SECRET ROOM")
+        #expect(outline.first?.isScene == true)
+    }
+
+    @Test func locationsPointAtTheHeadingStart() {
+        let text = "Action.\n\nINT. HOUSE - DAY\n"
+        let outline = FountainParser.outline(from: text)
+        let expected = (text as NSString).range(of: "INT. HOUSE - DAY").location
+        #expect(outline.first?.location == expected)
+    }
+
+    @Test func documentWithNoHeadingsYieldsEmptyOutline() {
+        #expect(FountainParser.outline(from: "Just some action prose.\n").isEmpty)
+    }
+
+    @Test func sectionIndentLevels() {
+        let outline = FountainParser.outline(from: "# One\n\n### Three\n")
+        #expect(outline.map(\.indentLevel) == [0, 2])
+    }
+
+    // MARK: - Current heading (caret highlighting)
+
+    private var sampleOutline: [OutlineItem] {
+        // Headings at locations 0, 100, 200.
+        [
+            OutlineItem(location: 0, title: "A", kind: .scene),
+            OutlineItem(location: 100, title: "B", kind: .scene),
+            OutlineItem(location: 200, title: "C", kind: .scene),
+        ]
+    }
+
+    @Test func currentHeadingIsTheLastOneAtOrBeforeCaret() {
+        let outline = sampleOutline
+        #expect(outline.currentHeadingID(forCaretAt: 0) == 0)
+        #expect(outline.currentHeadingID(forCaretAt: 50) == 0)
+        #expect(outline.currentHeadingID(forCaretAt: 100) == 100)
+        #expect(outline.currentHeadingID(forCaretAt: 150) == 100)
+        #expect(outline.currentHeadingID(forCaretAt: 9999) == 200)
+    }
+
+    @Test func caretBeforeFirstHeadingHasNoCurrentHeading() {
+        let outline = [OutlineItem(location: 10, title: "A", kind: .scene)]
+        #expect(outline.currentHeadingID(forCaretAt: 5) == nil)
+    }
+
+    @Test func emptyOutlineHasNoCurrentHeading() {
+        #expect([OutlineItem]().currentHeadingID(forCaretAt: 42) == nil)
+    }
+}

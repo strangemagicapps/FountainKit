@@ -1,0 +1,134 @@
+//
+//  FountainParserTests.swift
+//  FountainKitTests
+//
+//  Unit tests for the Fountain line classifier.
+//
+
+import Testing
+@testable import FountainKit
+
+struct FountainParserTests {
+
+    /// Classify `text` and return the element of each line, in order.
+    private func elements(_ text: String) -> [FountainElement] {
+        FountainParser.parse(text).map(\.element)
+    }
+
+    @Test func emptyDocumentYieldsNoLines() {
+        #expect(FountainParser.parse("").isEmpty)
+    }
+
+    @Test func sceneHeadingsAreRecognised() {
+        let text = """
+        INT. HOUSE - DAY
+
+        EXT. GARDEN - NIGHT
+        """
+        #expect(elements(text) == [.sceneHeading, .empty, .sceneHeading])
+    }
+
+    @Test func forcedSceneHeadingWithLeadingPeriod() {
+        // A single leading period forces a heading; an ellipsis does not.
+        #expect(elements(".A QUIET ROOM") == [.sceneHeading])
+        #expect(elements("...and then silence") == [.action])
+    }
+
+    @Test func characterDialogueAndParenthetical() {
+        let text = """
+        INT. HOUSE - DAY
+
+        MARY
+        (whispering)
+        Are you there?
+
+        Action resumes here.
+        """
+        #expect(elements(text) == [
+            .sceneHeading,
+            .empty,
+            .character,
+            .parenthetical,
+            .dialogue,
+            .empty,
+            .action,
+        ])
+    }
+
+    @Test func uppercaseLineWithoutFollowingDialogueIsAction() {
+        // A blank line after means it is not a character cue.
+        let text = """
+        THE END
+
+        """
+        #expect(elements(text).first == .action)
+    }
+
+    @Test func forcedCharacterPreservesCase() {
+        let text = """
+        @McAvoy
+        Hello.
+        """
+        #expect(elements(text) == [.character, .dialogue])
+    }
+
+    @Test func transitionsAutoAndForced() {
+        let auto = """
+        Some action.
+
+        CUT TO:
+
+        INT. NEXT - DAY
+        """
+        #expect(elements(auto) == [.action, .empty, .transition, .empty, .sceneHeading])
+
+        #expect(elements("> Burn to white.") == [.transition])
+    }
+
+    @Test func centeredText() {
+        #expect(elements(">THE END<") == [.centered])
+    }
+
+    @Test func structuralElements() {
+        #expect(elements("# Act One") == [.section(level: 1)])
+        #expect(elements("## Sequence") == [.section(level: 2)])
+        #expect(elements("= A short synopsis") == [.synopsis])
+        #expect(elements("===") == [.pageBreak])
+        #expect(elements("~Singing in the rain") == [.lyric])
+    }
+
+    @Test func titlePageBlock() {
+        let text = """
+        Title: Big Fish
+        Credit: Written by
+        Author: John August
+
+        INT. HOUSE - DAY
+        """
+        #expect(elements(text) == [
+            .titlePage, .titlePage, .titlePage, .empty, .sceneHeading,
+        ])
+    }
+
+    @Test func documentWithoutTitlePageDoesNotMisclassifyFirstLine() {
+        // First line is a scene heading, not a title-page key.
+        let text = "INT. HOUSE - DAY"
+        #expect(elements(text) == [.sceneHeading])
+    }
+
+    @Test func dualDialogueCaretStillCharacter() {
+        let text = """
+        BOB ^
+        Me too.
+        """
+        #expect(elements(text) == [.character, .dialogue])
+    }
+
+    @Test func characterWithExtension() {
+        let text = """
+        SARAH (V.O.)
+        Once upon a time.
+        """
+        #expect(elements(text) == [.character, .dialogue])
+    }
+}

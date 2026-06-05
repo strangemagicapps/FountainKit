@@ -1,0 +1,34 @@
+# FountainKit
+
+Swift packages for working with the [Fountain](https://fountain.io) screenplay
+markup format on Apple platforms. Part of the Strange Magic bibliographic family.
+
+The repository ships two library products from a single package:
+
+| Product | Description | Dependencies |
+| --- | --- | --- |
+| **FountainKit** | A self-contained Fountain parser and screenplay model (parsing, scene/section outline). No third-party dependencies. | — |
+| **FountainUI** | SwiftUI building blocks for editing and rendering Fountain — a fixed-width script editor, scene/section navigator, font catalog, and script formatter. | `FountainKit`, [Defaults](https://github.com/sindresorhus/Defaults) |
+
+## Requirements
+
+- macOS 14+
+- Swift 6.0
+
+## Installation
+
+Add the package to your `Package.swift`:
+
+```swift
+.package(url: "https://github.com/strangemagicapps/FountainKit", from: "0.1.0"),
+```
+
+Then depend on whichever product you need:
+
+```swift
+.product(name: "FountainKit", package: "FountainKit"), // parser + model only
+.product(name: "FountainUI", package: "FountainKit"),  // SwiftUI editor/renderer
+```
+
+In Xcode, add the package via **File ▸ Add Package Dependencies…** using the same
+URL and select the products you want.

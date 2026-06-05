@@ -1,0 +1,335 @@
+//
+//  FountainParser.swift
+//  FountainKit
+//
+//  A self-contained, line-based classifier for the Fountain screenplay
+//  markup language (https://fountain.io). Fountain is a plain-text format,
+//  so a document's raw text is always the source of truth — this parser
+//  exists only to recognise the *element type* of each line so a renderer
+//  can apply script-style margins and emphasis, or build an outline.
+//
+//  The package is Foundation-only and fully `Sendable`, so parsing can run
+//  on any thread or actor.
+//
+
+import Foundation
+
+/// The kind of screenplay element a single line represents.
+///
+/// Classification is performed per line (i.e. per paragraph in a text
+/// storage) because layout attributes such as indents are applied at
+/// paragraph granularity.
+public enum FountainElement: Equatable, Sendable {
+    case empty
+    case titlePage
+    case sceneHeading
+    case action
+    case character
+    case dialogue
+    case parenthetical
+    case transition
+    case centered
+    case lyric
+    case section(level: Int)
+    case synopsis
+    case pageBreak
+}
+
+/// A single classified line: its element type plus the `NSRange` (UTF-16,
+/// matching `NSTextStorage`) of the whole line including its terminator.
+public struct ParsedLine: Equatable, Sendable {
+    public let range: NSRange
+    public let element: FountainElement
+
+    public init(range: NSRange, element: FountainElement) {
+        self.range = range
+        self.element = element
+    }
+}
+
+/// A navigable heading (scene heading or `#` section) for an outline view.
+public struct OutlineItem: Identifiable, Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        case scene
+        case section(level: Int)
+    }
+
+    /// Character offset (UTF-16) of the heading's first character.
+    public let location: Int
+    /// Display title with leading markers (`.` or `#`) stripped.
+    public let title: String
+    public let kind: Kind
+
+    public init(location: Int, title: String, kind: Kind) {
+        self.location = location
+        self.title = title
+        self.kind = kind
+    }
+
+    public var id: Int { location }
+
+    public var isScene: Bool {
+        if case .scene = kind { return true }
+        return false
+    }
+
+    /// Nesting depth for display indentation (scenes and top-level sections = 0).
+    public var indentLevel: Int {
+        switch kind {
+        case .scene: return 0
+        case .section(let level): return max(0, level - 1)
+        }
+    }
+}
+
+/// Stateless Fountain line classifier. All methods are pure.
+public enum FountainParser {
+
+    /// Classify every line of `text`, returning one `ParsedLine` per line in
+    /// document order.
+    public static func parse(_ text: String) -> [ParsedLine] {
+        let lines = splitLines(text)
+        guard !lines.isEmpty else { return [] }
+
+        let titlePageEnd = titlePageEndIndex(in: lines)
+
+        var result: [ParsedLine] = []
+        result.reserveCapacity(lines.count)
+
+        var inDialogue = false
+
+        for i in lines.indices {
+            let trimmed = lines[i].content.trimmingCharacters(in: .whitespaces)
+            let isEmpty = trimmed.isEmpty
+            let prevEmpty = i == 0 || lines[i - 1].content.trimmingCharacters(in: .whitespaces).isEmpty
+            let nextEmpty = i == lines.count - 1 || lines[i + 1].content.trimmingCharacters(in: .whitespaces).isEmpty
+
+            let element: FountainElement
+
+            if i < titlePageEnd {
+                element = .titlePage
+                inDialogue = false
+            } else if isEmpty {
+                element = .empty
+                inDialogue = false
+            } else if isPageBreak(trimmed) {
+                element = .pageBreak
+                inDialogue = false
+            } else if trimmed.hasPrefix("#") {
+                element = .section(level: leadingCount(of: "#", in: trimmed))
+                inDialogue = false
+            } else if trimmed.hasPrefix("=") {
+                // A leading "=" that isn't a page break is a synopsis.
+                element = .synopsis
+                inDialogue = false
+            } else if isCentered(trimmed) {
+                element = .centered
+                inDialogue = false
+            } else if let forced = forcedElement(trimmed) {
+                element = forced
+                inDialogue = (forced == .character)
+            } else if isSceneHeading(trimmed, prevEmpty: prevEmpty) {
+                element = .sceneHeading
+                inDialogue = false
+            } else if isTransition(trimmed, prevEmpty: prevEmpty, nextEmpty: nextEmpty) {
+                element = .transition
+                inDialogue = false
+            } else if inDialogue {
+                element = isParenthetical(trimmed) ? .parenthetical : .dialogue
+                // Remain in the dialogue block until a blank line resets it.
+            } else if isCharacterCue(trimmed, prevEmpty: prevEmpty, nextEmpty: nextEmpty) {
+                element = .character
+                inDialogue = true
+            } else {
+                element = .action
+                inDialogue = false
+            }
+
+            result.append(ParsedLine(range: lines[i].fullRange, element: element))
+        }
+
+        return result
+    }
+
+    /// Extract the navigable outline (scene headings and `#` sections) from
+    /// `text`, in document order.
+    public static func outline(from text: String) -> [OutlineItem] {
+        let ns = text as NSString
+        var items: [OutlineItem] = []
+        for line in parse(text) {
+            switch line.element {
+            case .sceneHeading:
+                var title = ns.substring(with: line.range)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if title.hasPrefix(".") { title.removeFirst() }
+                items.append(OutlineItem(location: line.range.location,
+                                         title: title, kind: .scene))
+            case .section(let level):
+                var title = ns.substring(with: line.range)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                title = String(title.drop(while: { $0 == "#" }))
+                    .trimmingCharacters(in: .whitespaces)
+                items.append(OutlineItem(location: line.range.location,
+                                         title: title, kind: .section(level: level)))
+            default:
+                break
+            }
+        }
+        return items
+    }
+
+    // MARK: - Line splitting
+
+    private struct Line {
+        let fullRange: NSRange   // includes the line terminator
+        let content: String      // excludes the line terminator
+    }
+
+    private static func splitLines(_ text: String) -> [Line] {
+        let ns = text as NSString
+        let length = ns.length
+        guard length > 0 else { return [] }
+
+        var lines: [Line] = []
+        var location = 0
+        while location < length {
+            var start = 0, end = 0, contentsEnd = 0
+            ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd,
+                            for: NSRange(location: location, length: 0))
+            let full = NSRange(location: start, length: end - start)
+            let content = ns.substring(with: NSRange(location: start, length: contentsEnd - start))
+            lines.append(Line(fullRange: full, content: content))
+            if end == location { break } // safety against non-advancing ranges
+            location = end
+        }
+        return lines
+    }
+
+    // MARK: - Title page
+
+    /// Returns the index of the first line *after* the title-page block, or 0
+    /// if the document doesn't begin with a title page. The title page is the
+    /// run of lines from the start until the first blank line, and only counts
+    /// if the very first line is a `key:` pair.
+    private static func titlePageEndIndex(in lines: [Line]) -> Int {
+        guard let first = lines.first,
+              isTitlePageKey(first.content.trimmingCharacters(in: .whitespaces))
+        else { return 0 }
+
+        var i = 0
+        while i < lines.count, !lines[i].content.trimmingCharacters(in: .whitespaces).isEmpty {
+            i += 1
+        }
+        return i
+    }
+
+    private static func isTitlePageKey(_ trimmed: String) -> Bool {
+        guard let colon = trimmed.firstIndex(of: ":") else { return false }
+        let key = trimmed[trimmed.startIndex..<colon]
+        guard !key.isEmpty else { return false }
+        // Keys are letters/digits/spaces/_- only (e.g. "Title", "Draft date").
+        return key.allSatisfy { $0.isLetter || $0.isNumber || $0 == " " || $0 == "_" || $0 == "-" }
+    }
+
+    // MARK: - Element predicates
+
+    private static func isPageBreak(_ trimmed: String) -> Bool {
+        trimmed.count >= 3 && trimmed.allSatisfy { $0 == "=" }
+    }
+
+    private static func isCentered(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix(">") && trimmed.hasSuffix("<") && trimmed.count >= 2
+    }
+
+    /// Handles all forced (escaped) elements: `.scene`, `>transition`,
+    /// `@character`, `!action`, `~lyric`.
+    private static func forcedElement(_ trimmed: String) -> FountainElement? {
+        guard let first = trimmed.first else { return nil }
+        switch first {
+        case ".":
+            // A single leading period forces a scene heading, but "..." (and
+            // other multi-dot openings) are ordinary action / ellipses.
+            let second = trimmed.dropFirst().first
+            return second == "." ? nil : .sceneHeading
+        case ">":
+            return .transition
+        case "@":
+            return .character
+        case "!":
+            return .action
+        case "~":
+            return .lyric
+        default:
+            return nil
+        }
+    }
+
+    private static func isSceneHeading(_ trimmed: String, prevEmpty: Bool) -> Bool {
+        guard prevEmpty else { return false }
+        let up = trimmed.uppercased()
+        let prefixes = ["INT./EXT", "INT/EXT", "INT.", "INT ", "EXT.", "EXT ",
+                        "EST.", "EST ", "I/E.", "I/E "]
+        return prefixes.contains { up.hasPrefix($0) }
+    }
+
+    private static func isTransition(_ trimmed: String, prevEmpty: Bool, nextEmpty: Bool) -> Bool {
+        guard prevEmpty, nextEmpty else { return false }
+        guard trimmed.hasSuffix("TO:") else { return false }
+        return isAllUppercase(trimmed)
+    }
+
+    private static func isParenthetical(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix("(") && trimmed.hasSuffix(")")
+    }
+
+    /// A character cue is an UPPERCASE line preceded by a blank line and
+    /// followed by a non-blank line (the dialogue). Parenthetical extensions
+    /// like `(V.O.)` and the dual-dialogue caret `^` are ignored for the
+    /// uppercase test.
+    private static func isCharacterCue(_ trimmed: String, prevEmpty: Bool, nextEmpty: Bool) -> Bool {
+        guard prevEmpty, !nextEmpty else { return false }
+
+        var core = trimmed
+        if core.hasSuffix("^") { core.removeLast() }
+        // Drop parenthetical extensions, e.g. "BOB (on the phone)".
+        core = core.replacingOccurrences(of: "\\(.*?\\)", with: "",
+                                         options: .regularExpression)
+        core = core.trimmingCharacters(in: .whitespaces)
+
+        guard core.contains(where: { $0.isLetter }) else { return false }
+        return isAllUppercase(core)
+    }
+
+    // MARK: - Helpers
+
+    /// True if the string contains at least one cased letter and no lowercase
+    /// letters.
+    private static func isAllUppercase(_ s: String) -> Bool {
+        var hasCased = false
+        for ch in s where ch.isLetter {
+            if ch.isLowercase { return false }
+            hasCased = true
+        }
+        return hasCased
+    }
+
+    private static func leadingCount(of char: Character, in s: String) -> Int {
+        s.prefix { $0 == char }.count
+    }
+}
+
+public extension [OutlineItem] {
+    /// The id of the last heading at or before `caret` — i.e. the heading whose
+    /// section the caret currently sits in. Assumes items are in document order.
+    func currentHeadingID(forCaretAt caret: Int) -> OutlineItem.ID? {
+        var result: OutlineItem.ID?
+        for item in self {
+            if item.location <= caret {
+                result = item.id
+            } else {
+                break
+            }
+        }
+        return result
+    }
+}
