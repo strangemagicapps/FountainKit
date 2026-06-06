@@ -131,4 +131,17 @@ struct FountainParserTests {
         """
         #expect(elements(text) == [.character, .dialogue])
     }
+
+    @Test func onlyDialogueAndLyricsAreSpokenAloud() {
+        let spoken: [FountainElement] = [.dialogue, .lyric]
+        let silent: [FountainElement] = [
+            .empty, .titlePage, .sceneHeading, .action, .character,
+            .parenthetical, .transition, .centered, .section(level: 1),
+            .synopsis, .pageBreak,
+        ]
+        let allSpoken = spoken.allSatisfy { $0.isSpokenAloud }
+        let noneSilent = silent.contains { $0.isSpokenAloud }
+        #expect(allSpoken)
+        #expect(noneSilent == false)
+    }
 }

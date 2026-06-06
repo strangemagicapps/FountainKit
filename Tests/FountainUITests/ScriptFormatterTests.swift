@@ -13,12 +13,20 @@ import AppKit
 @MainActor
 struct ScriptFormatterTests {
 
-    private func formatted(_ text: String) -> (storage: NSTextStorage, fmt: ScriptFormatter) {
+    private func formatted(_ text: String,
+                           highlightingSpoken: Bool = false)
+        -> (storage: NSTextStorage, fmt: ScriptFormatter) {
         let font = ScriptFormatter.scriptFont(size: 13)
-        let fmt = ScriptFormatter(baseFont: font)
+        let fmt = ScriptFormatter(baseFont: font, highlightsSpokenLines: highlightingSpoken)
         let storage = NSTextStorage(string: text)
         fmt.applyStyles(to: storage)
         return (storage, fmt)
+    }
+
+    /// The resolved opacity of the foreground colour at `index`.
+    private func foregroundAlpha(_ storage: NSTextStorage, at index: Int) -> CGFloat? {
+        let color = storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+        return color?.usingType(.componentBased)?.alphaComponent
     }
 
     private func paragraphStyle(_ storage: NSTextStorage, at index: Int) -> NSParagraphStyle? {
@@ -79,6 +87,34 @@ struct ScriptFormatterTests {
         let idx = (text as NSString).range(of: "long").location
         let f = font(storage, at: idx)
         #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+    }
+
+    @Test func highlightingDimsNonSpokenLines() {
+        let text = "INT. HOUSE - DAY\n\nA kettle boils.\n\nMARY\nHello there.\n"
+        let (storage, _) = formatted(text, highlightingSpoken: true)
+
+        let action = (text as NSString).range(of: "A kettle boils.").location
+        let cue = (text as NSString).range(of: "MARY").location
+        // Action and the character cue are not surtitled — both fade.
+        #expect(foregroundAlpha(storage, at: action) == 0.3)
+        #expect(foregroundAlpha(storage, at: cue) == 0.3)
+    }
+
+    @Test func highlightingKeepsSpokenLinesOpaque() {
+        let text = "MARY\nHello there.\n\n~Singing in the rain\n"
+        let (storage, _) = formatted(text, highlightingSpoken: true)
+
+        let dialogue = (text as NSString).range(of: "Hello there.").location
+        let lyric = (text as NSString).range(of: "Singing").location
+        #expect(foregroundAlpha(storage, at: dialogue) == 1.0)
+        #expect(foregroundAlpha(storage, at: lyric) == 1.0)
+    }
+
+    @Test func nothingDimsWhenHighlightDisabled() {
+        let text = "INT. HOUSE - DAY\n\nA kettle boils.\n"
+        let (storage, _) = formatted(text)
+        let action = (text as NSString).range(of: "A kettle boils.").location
+        #expect(foregroundAlpha(storage, at: action) == 1.0)
     }
 
     @Test func everyCharacterIsMonospaced() {

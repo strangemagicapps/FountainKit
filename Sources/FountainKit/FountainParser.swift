@@ -35,6 +35,24 @@ public enum FountainElement: Equatable, Sendable {
     case pageBreak
 }
 
+public extension FountainElement {
+    /// Whether this element is heard spoken aloud by the audience — dialogue
+    /// or sung lyrics — as opposed to structure, stage directions, or cues
+    /// that are read silently or never voiced.
+    ///
+    /// This is the single definition of "spoken" shared by anything that
+    /// captions or highlights performed speech, so the set can't drift between
+    /// callers.
+    var isSpokenAloud: Bool {
+        switch self {
+        case .dialogue, .lyric:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
 /// A single classified line: its element type plus the `NSRange` (UTF-16,
 /// matching `NSTextStorage`) of the whole line including its terminator.
 public struct ParsedLine: Equatable, Sendable {
