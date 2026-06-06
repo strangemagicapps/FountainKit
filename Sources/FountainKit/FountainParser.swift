@@ -27,6 +27,9 @@ public enum FountainElement: Equatable, Sendable {
     case character
     case dialogue
     case parenthetical
+    /// A standalone `(...)` display item outside dialogue — a sound effect or
+    /// stage cue (e.g. `(THUNDER)`) that is surtitled but never spoken.
+    case cue
     case transition
     case centered
     case lyric
@@ -46,6 +49,21 @@ public extension FountainElement {
     var isSpokenAloud: Bool {
         switch self {
         case .dialogue, .lyric:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Whether this element is shown to the audience as a surtitle — dialogue,
+    /// sung lyrics, or a non-verbal display cue like `(THUNDER)`. A superset of
+    /// ``isSpokenAloud``: a cue is surtitled but never spoken.
+    ///
+    /// Surtitling and the editor's highlight mode select on this, so the
+    /// displayed set stays in one place and can't drift between callers.
+    var isSurtitled: Bool {
+        switch self {
+        case .dialogue, .lyric, .cue:
             return true
         default:
             return false
@@ -155,6 +173,12 @@ public enum FountainParser {
             } else if inDialogue {
                 element = isParenthetical(trimmed) ? .parenthetical : .dialogue
                 // Remain in the dialogue block until a blank line resets it.
+            } else if isParenthetical(trimmed) {
+                // A wholly-parenthetical line outside dialogue is a standalone
+                // display cue (sound effect / stage direction), not a
+                // dialogue parenthetical.
+                element = .cue
+                inDialogue = false
             } else if isCharacterCue(trimmed, prevEmpty: prevEmpty, nextEmpty: nextEmpty) {
                 element = .character
                 inDialogue = true
