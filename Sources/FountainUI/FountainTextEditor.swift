@@ -38,6 +38,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// The monospaced font family to render with (an app-wide preference).
     var fontName: String
 
+    /// When `true`, non-spoken lines are dimmed to spotlight the spoken ones.
+    var highlightsSpokenLines: Bool
+
     /// Bridge used by the navigator to move the cursor.
     var bridge: EditorBridge
 
@@ -61,7 +64,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
 
         let font = FontCatalog.font(named: fontName, size: fontSize)
         context.coordinator.fontName = fontName
-        context.coordinator.formatter = ScriptFormatter(baseFont: font)
+        context.coordinator.highlightsSpokenLines = highlightsSpokenLines
+        context.coordinator.formatter = ScriptFormatter(
+            baseFont: font, highlightsSpokenLines: highlightsSpokenLines)
 
         textView.delegate = context.coordinator
         textView.isRichText = true
@@ -111,17 +116,23 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         context.coordinator.text = $text
         guard let textView = context.coordinator.textView else { return }
 
-        // Rebuild the formatter when the app-wide font preference changes, and
-        // restyle the whole document with the new typeface.
-        if context.coordinator.fontName != fontName {
-            context.coordinator.fontName = fontName
+        // Rebuild the formatter and restyle the document when the app-wide
+        // font preference changes or the spoken-line highlight is toggled.
+        let fontChanged = context.coordinator.fontName != fontName
+        let highlightChanged = context.coordinator.highlightsSpokenLines != highlightsSpokenLines
+        if fontChanged || highlightChanged {
             let font = FontCatalog.font(named: fontName, size: fontSize)
-            context.coordinator.formatter = ScriptFormatter(baseFont: font)
-            textView.font = font
-            textView.typingAttributes = [
-                .font: font,
-                .foregroundColor: NSColor.textColor,
-            ]
+            context.coordinator.fontName = fontName
+            context.coordinator.highlightsSpokenLines = highlightsSpokenLines
+            context.coordinator.formatter = ScriptFormatter(
+                baseFont: font, highlightsSpokenLines: highlightsSpokenLines)
+            if fontChanged {
+                textView.font = font
+                textView.typingAttributes = [
+                    .font: font,
+                    .foregroundColor: NSColor.textColor,
+                ]
+            }
             if let storage = textView.textStorage {
                 context.coordinator.formatter?.applyStyles(to: storage)
             }
@@ -144,6 +155,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         weak var textView: NSTextView?
         var formatter: ScriptFormatter?
         var fontName: String?
+        var highlightsSpokenLines: Bool?
         var bridge: EditorBridge?
 
         init(text: Binding<String>) {

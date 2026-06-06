@@ -17,15 +17,28 @@ import Defaults
 public struct FountainEditor: View {
     @Binding private var text: String
     private let bridge: EditorBridge
+    private let highlightsSpokenLines: Bool
     @Default(.monospaceFontName) private var fontName
 
-    public init(text: Binding<String>, bridge: EditorBridge) {
+    /// - Parameters:
+    ///   - text: The Fountain source to edit.
+    ///   - bridge: Caret control / reporting channel.
+    ///   - highlightsSpokenLines: When `true`, lines that aren't spoken aloud
+    ///     (everything but dialogue and lyrics) are drawn at reduced opacity,
+    ///     so the spoken lines a performance would surtitle stand out.
+    public init(text: Binding<String>,
+                bridge: EditorBridge,
+                highlightsSpokenLines: Bool = false) {
         self._text = text
         self.bridge = bridge
+        self.highlightsSpokenLines = highlightsSpokenLines
     }
 
     public var body: some View {
-        FountainTextViewRepresentable(text: $text, fontName: fontName, bridge: bridge)
+        FountainTextViewRepresentable(text: $text,
+                                      fontName: fontName,
+                                      highlightsSpokenLines: highlightsSpokenLines,
+                                      bridge: bridge)
     }
 }
 

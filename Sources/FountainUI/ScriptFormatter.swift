@@ -39,9 +39,18 @@ struct ScriptFormatter {
     /// Width of a single glyph in the (monospaced) base font.
     let charWidth: CGFloat
 
-    init(baseFont: NSFont) {
+    /// When `true`, every line that isn't spoken aloud (dialogue or lyric) is
+    /// drawn at reduced opacity, so the spoken lines — the ones a live
+    /// performance would surtitle — stand out at full strength.
+    let highlightsSpokenLines: Bool
+
+    /// Opacity applied to non-spoken lines while ``highlightsSpokenLines`` is on.
+    private static let dimmedOpacity: CGFloat = 0.3
+
+    init(baseFont: NSFont, highlightsSpokenLines: Bool = false) {
         self.baseFont = baseFont
         self.charWidth = ScriptFormatter.measureCharWidth(baseFont)
+        self.highlightsSpokenLines = highlightsSpokenLines
     }
 
     /// Returns the fixed-width editing font: SF Mono (the system monospaced
@@ -78,6 +87,15 @@ struct ScriptFormatter {
         for line in lines {
             let attrs = attributes(for: line.element)
             storage.addAttributes(attrs, range: line.range)
+
+            // Fade the lines a performance would not surtitle, leaving the
+            // spoken lines at full strength. Applied over the element's own
+            // colour so an already-muted line (a synopsis, say) only dims further.
+            if highlightsSpokenLines, !line.element.isSpokenAloud {
+                storage.addAttribute(.foregroundColor,
+                                     value: dimmed(colorOf(attrs)),
+                                     range: line.range)
+            }
 
             switch line.element {
             case .empty, .pageBreak, .section, .synopsis:
@@ -167,6 +185,25 @@ struct ScriptFormatter {
         p.lineHeightMultiple = 1.0
         p.paragraphSpacingBefore = spacingBefore
         return p
+    }
+
+    /// The foreground colour an element's attributes set, or the default text
+    /// colour when they leave it to the baseline.
+    private func colorOf(_ attrs: [NSAttributedString.Key: Any]) -> NSColor {
+        (attrs[.foregroundColor] as? NSColor) ?? .textColor
+    }
+
+    /// `color` at the dimmed opacity, wrapped in a dynamic provider so it
+    /// resolves per appearance and keeps tracking light/dark mode rather than
+    /// freezing the colour it had when the document was last styled.
+    private func dimmed(_ color: NSColor) -> NSColor {
+        NSColor(name: nil) { appearance in
+            var resolved = color
+            appearance.performAsCurrentDrawingAppearance {
+                resolved = color.usingType(.componentBased) ?? color
+            }
+            return resolved.withAlphaComponent(Self.dimmedOpacity)
+        }
     }
 
     private func bold(_ font: NSFont) -> NSFont {
