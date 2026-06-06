@@ -14,10 +14,10 @@ import AppKit
 struct ScriptFormatterTests {
 
     private func formatted(_ text: String,
-                           highlightingSpoken: Bool = false)
+                           highlightingSurtitled: Bool = false)
         -> (storage: NSTextStorage, fmt: ScriptFormatter) {
         let font = ScriptFormatter.scriptFont(size: 13)
-        let fmt = ScriptFormatter(baseFont: font, highlightsSpokenLines: highlightingSpoken)
+        let fmt = ScriptFormatter(baseFont: font, highlightsSurtitledLines: highlightingSurtitled)
         let storage = NSTextStorage(string: text)
         fmt.applyStyles(to: storage)
         return (storage, fmt)
@@ -89,9 +89,9 @@ struct ScriptFormatterTests {
         #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
     }
 
-    @Test func highlightingDimsNonSpokenLines() {
+    @Test func highlightingDimsNonSurtitledLines() {
         let text = "INT. HOUSE - DAY\n\nA kettle boils.\n\nMARY\nHello there.\n"
-        let (storage, _) = formatted(text, highlightingSpoken: true)
+        let (storage, _) = formatted(text, highlightingSurtitled: true)
 
         let action = (text as NSString).range(of: "A kettle boils.").location
         let cue = (text as NSString).range(of: "MARY").location
@@ -100,14 +100,26 @@ struct ScriptFormatterTests {
         #expect(foregroundAlpha(storage, at: cue) == 0.3)
     }
 
-    @Test func highlightingKeepsSpokenLinesOpaque() {
+    @Test func highlightingKeepsSurtitledLinesOpaque() {
         let text = "MARY\nHello there.\n\n~Singing in the rain\n"
-        let (storage, _) = formatted(text, highlightingSpoken: true)
+        let (storage, _) = formatted(text, highlightingSurtitled: true)
 
         let dialogue = (text as NSString).range(of: "Hello there.").location
         let lyric = (text as NSString).range(of: "Singing").location
         #expect(foregroundAlpha(storage, at: dialogue) == 1.0)
         #expect(foregroundAlpha(storage, at: lyric) == 1.0)
+    }
+
+    @Test func highlightingKeepsDisplayCuesOpaque() {
+        // A standalone (THUNDER) is surtitled, so it stays bright while the
+        // surrounding action dims.
+        let text = "A door creaks.\n\n(THUNDER)\n\nA kettle boils.\n"
+        let (storage, _) = formatted(text, highlightingSurtitled: true)
+
+        let cue = (text as NSString).range(of: "(THUNDER)").location
+        let action = (text as NSString).range(of: "A kettle boils.").location
+        #expect(foregroundAlpha(storage, at: cue) == 1.0)
+        #expect(foregroundAlpha(storage, at: action) == 0.3)
     }
 
     @Test func nothingDimsWhenHighlightDisabled() {

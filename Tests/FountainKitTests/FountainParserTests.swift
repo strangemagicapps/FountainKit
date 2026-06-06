@@ -55,6 +55,42 @@ struct FountainParserTests {
         ])
     }
 
+    @Test func standaloneParentheticalIsACue() {
+        // A wholly-parenthetical line outside dialogue is a display cue, not action.
+        #expect(elements("(THUNDER)") == [.cue])
+    }
+
+    @Test func cueBetweenDialogueBlocksResetsDialogueState() {
+        let text = """
+        MARY
+        Hi.
+
+        (THUNDER)
+
+        BOB
+        What was that?
+        """
+        #expect(elements(text) == [
+            .character,
+            .dialogue,
+            .empty,
+            .cue,
+            .empty,
+            .character,
+            .dialogue,
+        ])
+    }
+
+    @Test func parentheticalInsideDialogueStaysParenthetical() {
+        // Regression: an in-dialogue parenthetical is not reclassified as a cue.
+        let text = """
+        MARY
+        (whispering)
+        Are you there?
+        """
+        #expect(elements(text) == [.character, .parenthetical, .dialogue])
+    }
+
     @Test func uppercaseLineWithoutFollowingDialogueIsAction() {
         // A blank line after means it is not a character cue.
         let text = """
@@ -136,12 +172,24 @@ struct FountainParserTests {
         let spoken: [FountainElement] = [.dialogue, .lyric]
         let silent: [FountainElement] = [
             .empty, .titlePage, .sceneHeading, .action, .character,
-            .parenthetical, .transition, .centered, .section(level: 1),
+            .parenthetical, .cue, .transition, .centered, .section(level: 1),
             .synopsis, .pageBreak,
         ]
         let allSpoken = spoken.allSatisfy { $0.isSpokenAloud }
         let noneSilent = silent.contains { $0.isSpokenAloud }
         #expect(allSpoken)
         #expect(noneSilent == false)
+    }
+
+    @Test func dialogueLyricsAndCuesAreSurtitled() {
+        // Surtitled is a superset of spoken aloud: it also includes display cues.
+        let surtitled: [FountainElement] = [.dialogue, .lyric, .cue]
+        let notSurtitled: [FountainElement] = [
+            .empty, .titlePage, .sceneHeading, .action, .character,
+            .parenthetical, .transition, .centered, .section(level: 1),
+            .synopsis, .pageBreak,
+        ]
+        #expect(surtitled.allSatisfy { $0.isSurtitled })
+        #expect(notSurtitled.contains { $0.isSurtitled } == false)
     }
 }

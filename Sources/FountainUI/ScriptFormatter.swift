@@ -39,18 +39,18 @@ struct ScriptFormatter {
     /// Width of a single glyph in the (monospaced) base font.
     let charWidth: CGFloat
 
-    /// When `true`, every line that isn't spoken aloud (dialogue or lyric) is
-    /// drawn at reduced opacity, so the spoken lines — the ones a live
-    /// performance would surtitle — stand out at full strength.
-    let highlightsSpokenLines: Bool
+    /// When `true`, every line that isn't surtitled (dialogue, lyric, or a
+    /// display cue) is drawn at reduced opacity, so the lines a live
+    /// performance would surtitle stand out at full strength.
+    let highlightsSurtitledLines: Bool
 
-    /// Opacity applied to non-spoken lines while ``highlightsSpokenLines`` is on.
+    /// Opacity applied to non-surtitled lines while ``highlightsSurtitledLines`` is on.
     private static let dimmedOpacity: CGFloat = 0.3
 
-    init(baseFont: NSFont, highlightsSpokenLines: Bool = false) {
+    init(baseFont: NSFont, highlightsSurtitledLines: Bool = false) {
         self.baseFont = baseFont
         self.charWidth = ScriptFormatter.measureCharWidth(baseFont)
-        self.highlightsSpokenLines = highlightsSpokenLines
+        self.highlightsSurtitledLines = highlightsSurtitledLines
     }
 
     /// Returns the fixed-width editing font: SF Mono (the system monospaced
@@ -89,9 +89,9 @@ struct ScriptFormatter {
             storage.addAttributes(attrs, range: line.range)
 
             // Fade the lines a performance would not surtitle, leaving the
-            // spoken lines at full strength. Applied over the element's own
+            // surtitled lines at full strength. Applied over the element's own
             // colour so an already-muted line (a synopsis, say) only dims further.
-            if highlightsSpokenLines, !line.element.isSpokenAloud {
+            if highlightsSurtitledLines, !line.element.isSurtitled {
                 storage.addAttribute(.foregroundColor,
                                      value: dimmed(colorOf(attrs)),
                                      range: line.range)
@@ -150,6 +150,14 @@ struct ScriptFormatter {
         case .centered:
             return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
                                                alignment: .center)]
+
+        case .cue:
+            // A standalone display cue (sound effect / stage direction): action
+            // margin in italic so it reads as distinct from ordinary action.
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .font: italic(baseFont),
+            ]
 
         case .pageBreak:
             return [
