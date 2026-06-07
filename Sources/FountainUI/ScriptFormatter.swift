@@ -2,10 +2,25 @@
 //  ScriptFormatter.swift
 //  FountainUI
 //
-//  Applies screenplay-style typography to an `NSTextStorage`: a fixed-width
-//  font for every line, per-element indents/justification that approximate a
-//  printed US screenplay page, and inline emphasis (*italic*, **bold**,
-//  _underline_).
+//  Builds a screenplay-formatted `AttributedString` from raw Fountain source:
+//  a fixed-width font for every line, per-element indents/justification that
+//  approximate a printed US screenplay page, and inline emphasis (*italic*,
+//  **bold**, _underline_).
+//
+//  The output is a value-type `AttributedString`; styling lives in the
+//  AppKit attribute scope. Most attributes are value-type, but two values stay
+//  Cocoa because no value-type equivalent exists: `NSParagraphStyle` (the
+//  SwiftUI attribute scope has no head/tail indent, which the screenplay
+//  column geometry depends on) and `NSFont` (resolved per family, and the
+//  consuming `NSTextStorage` wants it). A thin adapter applies the result to a
+//  live text storage — see ``AttributedStringStorageBridge``.
+//
+//  Storing those two AppKit types as attribute values draws expected Swift 6
+//  "conformance of NSFont/NSParagraphStyle to Sendable is unavailable"
+//  warnings: both are explicitly non-`Sendable`. It is safe here — the whole
+//  type is `@MainActor` and the string is bridged to NSTextStorage on the main
+//  actor — but there is no clean per-site suppression for explicitly
+//  non-Sendable values.
 //
 //  Margins follow conventional industry layout, measured in character columns
 //  from the action (left) margin assuming a 10-character-per-inch typeface:
@@ -66,119 +81,115 @@ struct ScriptFormatter {
         return w > 0 ? w : font.pointSize * 0.6
     }
 
-    // MARK: - Applying styles
+    // MARK: - Building the styled string
 
-    /// Re-style the entire text storage according to its Fountain structure.
-    /// Wrapped in a single begin/endEditing pass so layout updates once.
-    func applyStyles(to storage: NSTextStorage) {
-        let fullRange = NSRange(location: 0, length: storage.length)
-        guard fullRange.length > 0 else { return }
+    /// Style `source` according to its Fountain structure, returning a fully
+    /// attributed value-type `AttributedString`. Pure: no storage, no mutation,
+    /// no side effects.
+    func attributedString(for source: String) -> AttributedString {
+        var attr = AttributedString(source)
+        guard !source.isEmpty else { return attr }
 
-        let lines = FountainParser.parse(storage.string)
+        let lines = FountainParser.parse(source)
 
-        storage.beginEditing()
-
-        // Reset to a clean baseline (clears stale emphasis/indents).
-        storage.setAttributes([
-            .font: baseFont,
-            .foregroundColor: NSColor.textColor,
-        ], range: fullRange)
+        // Baseline over the whole string (clears any stale emphasis/indents in
+        // a freshly built string and gives every glyph the editing font).
+        var base = AttributeContainer()
+        base.appKit.font = baseFont
+        base.appKit.foregroundColor = .textColor
+        attr.setAttributes(base)
 
         for line in lines {
-            let attrs = attributes(for: line.element)
-            storage.addAttributes(attrs, range: line.range)
+            guard let range = range(of: line.range, in: attr) else { continue }
+
+            let container = attributes(for: line.element)
+            attr[range].mergeAttributes(container)
 
             // Fade the lines a performance would not surtitle, leaving the
             // surtitled lines at full strength. Applied over the element's own
             // colour so an already-muted line (a synopsis, say) only dims further.
             if highlightsSurtitledLines, !line.element.isSurtitled {
-                storage.addAttribute(.foregroundColor,
-                                     value: dimmed(colorOf(attrs)),
-                                     range: line.range)
+                attr[range].appKit.foregroundColor = dimmed(colorOf(container))
             }
 
             switch line.element {
             case .empty, .pageBreak, .section, .synopsis:
                 break // no inline emphasis in structural lines
             default:
-                applyEmphasis(in: storage, lineRange: line.range)
+                applyEmphasis(in: &attr, lineRange: range)
             }
         }
 
-        storage.endEditing()
+        return attr
+    }
+
+    /// Map a parser line's UTF-16 offset range onto `attr`'s index space.
+    private func range(of offsets: Range<Int>,
+                       in attr: AttributedString) -> Range<AttributedString.Index>? {
+        let nsRange = NSRange(location: offsets.lowerBound, length: offsets.count)
+        return Range(nsRange, in: attr)
     }
 
     // MARK: - Per-element attributes
 
-    private func attributes(for element: FountainElement) -> [NSAttributedString.Key: Any] {
+    private func attributes(for element: FountainElement) -> AttributeContainer {
+        var c = AttributeContainer()
         switch element {
-        case .empty, .action:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight)]
-
-        case .titlePage:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight)]
+        case .empty, .action, .titlePage:
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
 
         case .sceneHeading:
-            return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
-                                           spacingBefore: charWidth),
-                .font: bold(baseFont),
-            ]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
+                                                spacingBefore: charWidth)
+            c.appKit.font = bold(baseFont)
 
         case .character:
-            return [.paragraphStyle: paragraph(head: Column.characterLeft,
-                                               tail: Column.actionRight)]
+            c.appKit.paragraphStyle = paragraph(head: Column.characterLeft,
+                                                tail: Column.actionRight)
 
         case .parenthetical:
-            return [.paragraphStyle: paragraph(head: Column.parenLeft,
-                                               tail: Column.parenRight)]
+            c.appKit.paragraphStyle = paragraph(head: Column.parenLeft,
+                                                tail: Column.parenRight)
 
         case .dialogue:
-            return [.paragraphStyle: paragraph(head: Column.dialogueLeft,
-                                               tail: Column.dialogueRight)]
+            c.appKit.paragraphStyle = paragraph(head: Column.dialogueLeft,
+                                                tail: Column.dialogueRight)
 
         case .lyric:
-            return [
-                .paragraphStyle: paragraph(head: Column.dialogueLeft, tail: Column.dialogueRight),
-                .font: italic(baseFont),
-            ]
+            c.appKit.paragraphStyle = paragraph(head: Column.dialogueLeft,
+                                                tail: Column.dialogueRight)
+            c.appKit.font = italic(baseFont)
 
         case .transition:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
-                                               alignment: .right, spacingBefore: charWidth)]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
+                                                alignment: .right, spacingBefore: charWidth)
 
         case .centered:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
-                                               alignment: .center)]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
+                                                alignment: .center)
 
         case .cue:
             // A standalone display cue (sound effect / stage direction): action
             // margin in italic so it reads as distinct from ordinary action.
-            return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
-                .font: italic(baseFont),
-            ]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
+            c.appKit.font = italic(baseFont)
 
         case .pageBreak:
-            return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight, alignment: .center),
-                .foregroundColor: NSColor.tertiaryLabelColor,
-            ]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
+                                                alignment: .center)
+            c.appKit.foregroundColor = .tertiaryLabelColor
 
         case .section:
-            return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
-                .font: bold(baseFont),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
+            c.appKit.font = bold(baseFont)
+            c.appKit.foregroundColor = .secondaryLabelColor
 
         case .synopsis:
-            return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
-                .font: italic(baseFont),
-                .foregroundColor: NSColor.secondaryLabelColor,
-            ]
+            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
+            c.appKit.font = italic(baseFont)
+            c.appKit.foregroundColor = .secondaryLabelColor
         }
+        return c
     }
 
     private func paragraph(head: CGFloat,
@@ -197,8 +208,8 @@ struct ScriptFormatter {
 
     /// The foreground colour an element's attributes set, or the default text
     /// colour when they leave it to the baseline.
-    private func colorOf(_ attrs: [NSAttributedString.Key: Any]) -> NSColor {
-        (attrs[.foregroundColor] as? NSColor) ?? .textColor
+    private func colorOf(_ container: AttributeContainer) -> NSColor {
+        container.appKit.foregroundColor ?? .textColor
     }
 
     /// `color` at the dimmed opacity, wrapped in a dynamic provider so it
@@ -228,24 +239,31 @@ struct ScriptFormatter {
     /// within a single line. Emphasis never crosses a line break, so scanning
     /// per line keeps the toggle state naturally scoped. Markers are left
     /// visible (Fountain editors conventionally show them while editing).
-    private func applyEmphasis(in storage: NSTextStorage, lineRange: NSRange) {
-        let ns = storage.string as NSString
-        let units = Array(ns.substring(with: lineRange).utf16)
-        let star: UInt16 = 42      // *
-        let underscore: UInt16 = 95 // _
+    ///
+    /// Indices stay valid throughout: only attributes are mutated, never the
+    /// characters, so an `AttributedString.Index` captured up front keeps
+    /// pointing at the same position.
+    private func applyEmphasis(in attr: inout AttributedString,
+                               lineRange: Range<AttributedString.Index>) {
+        let chars = attr.characters
 
-        var boldStart: Int? = nil
-        var italicStart: Int? = nil
-        var underlineStart: Int? = nil
+        var boldStart: AttributedString.Index?
+        var italicStart: AttributedString.Index?
+        var underlineStart: AttributedString.Index?
 
-        var i = 0
-        while i < units.count {
-            let c = units[i]
-            if c == star {
-                var run = 1
-                while i + run < units.count && units[i + run] == star { run += 1 }
+        var i = lineRange.lowerBound
+        while i < lineRange.upperBound {
+            let c = chars[i]
+            if c == "*" {
+                // Count the run of consecutive stars.
+                var run = 0
+                var j = i
+                while j < lineRange.upperBound, chars[j] == "*" {
+                    run += 1
+                    j = chars.index(after: j)
+                }
                 let markerStart = i
-                let contentStart = i + run
+                let contentStart = j
 
                 // run==1 → italic, ==2 → bold, >=3 → bold + italic
                 let toggleBold = run >= 2
@@ -253,8 +271,7 @@ struct ScriptFormatter {
 
                 if toggleBold {
                     if let s = boldStart {
-                        addTrait(.boldFontMask, in: storage,
-                                 from: s, to: markerStart, base: lineRange.location)
+                        addTrait(.boldFontMask, in: &attr, from: s, to: markerStart)
                         boldStart = nil
                     } else {
                         boldStart = contentStart
@@ -262,39 +279,40 @@ struct ScriptFormatter {
                 }
                 if toggleItalic {
                     if let s = italicStart {
-                        addTrait(.italicFontMask, in: storage,
-                                 from: s, to: markerStart, base: lineRange.location)
+                        addTrait(.italicFontMask, in: &attr, from: s, to: markerStart)
                         italicStart = nil
                     } else {
                         italicStart = contentStart
                     }
                 }
-                i += run
-            } else if c == underscore {
+                i = j
+            } else if c == "_" {
                 if let s = underlineStart {
-                    let r = NSRange(location: lineRange.location + s, length: i - s)
-                    storage.addAttribute(.underlineStyle,
-                                         value: NSUnderlineStyle.single.rawValue, range: r)
+                    attr[s..<i].appKit.underlineStyle = .single
                     underlineStart = nil
                 } else {
-                    underlineStart = i + 1
+                    underlineStart = chars.index(after: i)
                 }
-                i += 1
+                i = chars.index(after: i)
             } else {
-                i += 1
+                i = chars.index(after: i)
             }
         }
     }
 
+    /// Add a font trait across `[start, end)`, composing with any trait already
+    /// present on each run so nested emphasis stacks. Run ranges are collected
+    /// before mutating to avoid mutating the string while iterating its runs.
     private func addTrait(_ trait: NSFontTraitMask,
-                          in storage: NSTextStorage,
-                          from start: Int, to end: Int, base: Int) {
-        guard end > start else { return }
-        let range = NSRange(location: base + start, length: end - start)
-        storage.enumerateAttribute(.font, in: range) { value, subrange, _ in
-            let current = (value as? NSFont) ?? baseFont
-            let converted = NSFontManager.shared.convert(current, toHaveTrait: trait)
-            storage.addAttribute(.font, value: converted, range: subrange)
+                          in attr: inout AttributedString,
+                          from start: AttributedString.Index,
+                          to end: AttributedString.Index) {
+        guard start < end else { return }
+        let runs = attr[start..<end].runs.map {
+            (range: $0.range, font: $0.appKit.font ?? baseFont)
+        }
+        for run in runs {
+            attr[run.range].appKit.font = NSFontManager.shared.convert(run.font, toHaveTrait: trait)
         }
     }
 }

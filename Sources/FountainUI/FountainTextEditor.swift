@@ -97,9 +97,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         ]
 
         textView.string = text
-        if let storage = textView.textStorage {
-            context.coordinator.formatter?.applyStyles(to: storage)
-        }
+        context.coordinator.restyle()
 
         // Let the navigator drive the caret through the bridge, and report the
         // caret's position back to the navigator for highlighting.
@@ -133,9 +131,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
                     .foregroundColor: NSColor.textColor,
                 ]
             }
-            if let storage = textView.textStorage {
-                context.coordinator.formatter?.applyStyles(to: storage)
-            }
+            context.coordinator.restyle()
         }
 
         // Only overwrite when the document changed underneath us (e.g. a
@@ -143,9 +139,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         // caret, selection and undo stack.
         if textView.string != text {
             textView.string = text
-            if let storage = textView.textStorage {
-                context.coordinator.formatter?.applyStyles(to: storage)
-            }
+            context.coordinator.restyle()
         }
     }
 
@@ -164,10 +158,18 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
 
         func textDidChange(_ notification: Notification) {
             guard let textView else { return }
-            if let storage = textView.textStorage {
-                formatter?.applyStyles(to: storage)
-            }
+            restyle()
             text.wrappedValue = textView.string
+        }
+
+        /// Re-derive screenplay styling from the current text and apply it to
+        /// the text storage in place, leaving caret/selection/undo untouched.
+        func restyle() {
+            guard let textView,
+                  let formatter,
+                  let storage = textView.textStorage else { return }
+            AttributedStringStorageBridge.apply(formatter.attributedString(for: textView.string),
+                                                to: storage)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
