@@ -31,7 +31,11 @@ enum AttributedStringStorageBridge {
         // the storage. Reading runs off the bridged string keeps this free of
         // any AttributeContainer→dictionary conversion.
         let source = NSAttributedString(attributed)
-        guard source.length == storage.length else { return }
+
+        // Enforce the precondition: `attributed` must be a styling of the *same*
+        // text. Guarding on content (not just length) means a mismatched string
+        // skips styling rather than smearing attributes onto the wrong glyphs.
+        guard source.string == storage.string else { return }
 
         storage.beginEditing()
         storage.setAttributes(nil, range: fullRange)
