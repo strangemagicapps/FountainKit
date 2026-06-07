@@ -165,14 +165,14 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         /// Re-derive screenplay styling from the current text and apply it to
         /// the text storage in place, leaving caret/selection/undo untouched.
         func restyle() {
+            // Skip while the IME has marked text: re-setting attributes would
+            // clobber the marked-text styling and can disrupt the composition.
+            // Styling catches up on the textDidChange that fires once it commits
+            // (no marked text), so nothing is lost.
             guard let textView,
                   let formatter,
-                  let storage = textView.textStorage else { return }
-            // Don't re-style mid-composition: re-setting attributes would clobber
-            // the IME's marked-text styling and can disrupt the input. Styling
-            // catches up on the textDidChange that fires once the composition
-            // commits (no marked text), so nothing is lost.
-            guard !textView.hasMarkedText() else { return }
+                  let storage = textView.textStorage,
+                  !textView.hasMarkedText() else { return }
             AttributedStringStorageBridge.apply(formatter.attributedString(for: textView.string),
                                                 to: storage)
         }
