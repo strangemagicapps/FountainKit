@@ -71,13 +71,16 @@ public extension FountainElement {
     }
 }
 
-/// A single classified line: its element type plus the `NSRange` (UTF-16,
-/// matching `NSTextStorage`) of the whole line including its terminator.
+/// A single classified line: its element type plus the UTF-16 offset range
+/// of the whole line including its terminator. Offsets are UTF-16 units so
+/// they line up directly with `NSTextStorage` / `NSRange` and an
+/// `AttributedString`'s UTF-16 view; an `Int` range stays trivially `Sendable`
+/// (a `String.Index` would not, as it is only valid against its own string).
 public struct ParsedLine: Equatable, Sendable {
-    public let range: NSRange
+    public let range: Range<Int>
     public let element: FountainElement
 
-    public init(range: NSRange, element: FountainElement) {
+    public init(range: Range<Int>, element: FountainElement) {
         self.range = range
         self.element = element
     }
@@ -199,19 +202,20 @@ public enum FountainParser {
         let ns = text as NSString
         var items: [OutlineItem] = []
         for line in parse(text) {
+            let nsRange = NSRange(location: line.range.lowerBound, length: line.range.count)
             switch line.element {
             case .sceneHeading:
-                var title = ns.substring(with: line.range)
+                var title = ns.substring(with: nsRange)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 if title.hasPrefix(".") { title.removeFirst() }
-                items.append(OutlineItem(location: line.range.location,
+                items.append(OutlineItem(location: line.range.lowerBound,
                                          title: title, kind: .scene))
             case .section(let level):
-                var title = ns.substring(with: line.range)
+                var title = ns.substring(with: nsRange)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                 title = String(title.drop(while: { $0 == "#" }))
                     .trimmingCharacters(in: .whitespaces)
-                items.append(OutlineItem(location: line.range.location,
+                items.append(OutlineItem(location: line.range.lowerBound,
                                          title: title, kind: .section(level: level)))
             default:
                 break
@@ -223,8 +227,8 @@ public enum FountainParser {
     // MARK: - Line splitting
 
     private struct Line {
-        let fullRange: NSRange   // includes the line terminator
-        let content: String      // excludes the line terminator
+        let fullRange: Range<Int>   // UTF-16 offsets, includes the line terminator
+        let content: String         // excludes the line terminator
     }
 
     private static func splitLines(_ text: String) -> [Line] {
@@ -238,9 +242,8 @@ public enum FountainParser {
             var start = 0, end = 0, contentsEnd = 0
             ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd,
                             for: NSRange(location: location, length: 0))
-            let full = NSRange(location: start, length: end - start)
             let content = ns.substring(with: NSRange(location: start, length: contentsEnd - start))
-            lines.append(Line(fullRange: full, content: content))
+            lines.append(Line(fullRange: start..<end, content: content))
             if end == location { break } // safety against non-advancing ranges
             location = end
         }

@@ -2,8 +2,10 @@
 //  ScriptFormatterTests.swift
 //  FountainUITests
 //
-//  Verifies that ScriptFormatter applies the expected screenplay typography
-//  (indents, bold scene headings, inline emphasis) to a text storage.
+//  Verifies that ScriptFormatter builds the expected screenplay typography
+//  (indents, bold scene headings, inline emphasis, dimming) into a value-type
+//  `AttributedString`. Assertions read the AppKit attribute scope directly off
+//  the runs — no live text storage required.
 //
 
 import Testing
@@ -15,26 +17,40 @@ struct ScriptFormatterTests {
 
     private func formatted(_ text: String,
                            highlightingSurtitled: Bool = false)
-        -> (storage: NSTextStorage, fmt: ScriptFormatter) {
+        -> (attr: AttributedString, fmt: ScriptFormatter) {
         let font = ScriptFormatter.scriptFont(size: 13)
         let fmt = ScriptFormatter(baseFont: font, highlightsSurtitledLines: highlightingSurtitled)
-        let storage = NSTextStorage(string: text)
-        fmt.applyStyles(to: storage)
-        return (storage, fmt)
+        return (fmt.attributedString(for: text), fmt)
     }
 
-    /// The resolved opacity of the foreground colour at `index`.
-    private func foregroundAlpha(_ storage: NSTextStorage, at index: Int) -> CGFloat? {
-        let color = storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor
+    /// The `AttributedString.Index` at the start of `needle` within `text`.
+    private func index(of needle: String, in text: String,
+                       _ attr: AttributedString) -> AttributedString.Index {
+        let nsRange = (text as NSString).range(of: needle)
+        return Range(nsRange, in: attr)!.lowerBound
+    }
+
+    /// The attribute container of the run containing `idx`.
+    private func attributes(_ attr: AttributedString,
+                            at idx: AttributedString.Index) -> AttributeContainer? {
+        attr[idx..<attr.endIndex].runs.first?.attributes
+    }
+
+    private func paragraphStyle(_ attr: AttributedString,
+                                at idx: AttributedString.Index) -> NSParagraphStyle? {
+        attributes(attr, at: idx)?.appKit.paragraphStyle
+    }
+
+    private func font(_ attr: AttributedString,
+                      at idx: AttributedString.Index) -> NSFont? {
+        attributes(attr, at: idx)?.appKit.font
+    }
+
+    /// The resolved opacity of the foreground colour at `idx`.
+    private func foregroundAlpha(_ attr: AttributedString,
+                                 at idx: AttributedString.Index) -> CGFloat? {
+        let color = attributes(attr, at: idx)?.appKit.foregroundColor
         return color?.usingType(.componentBased)?.alphaComponent
-    }
-
-    private func paragraphStyle(_ storage: NSTextStorage, at index: Int) -> NSParagraphStyle? {
-        storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
-    }
-
-    private func font(_ storage: NSTextStorage, at index: Int) -> NSFont? {
-        storage.attribute(.font, at: index, effectiveRange: nil) as? NSFont
     }
 
     @Test func measuresAPositiveCharacterWidth() {
@@ -44,97 +60,106 @@ struct ScriptFormatterTests {
 
     @Test func characterCueIsIndented() {
         let text = "INT. HOUSE - DAY\n\nMARY\nHello.\n"
-        let (storage, fmt) = formatted(text)
-        let cueIndex = (text as NSString).range(of: "MARY").location
-        let style = paragraphStyle(storage, at: cueIndex)
-        #expect(style?.firstLineHeadIndent == 22 * fmt.charWidth)
+        let (attr, fmt) = formatted(text)
+        let idx = index(of: "MARY", in: text, attr)
+        #expect(paragraphStyle(attr, at: idx)?.firstLineHeadIndent == 22 * fmt.charWidth)
     }
 
     @Test func dialogueIsIndented() {
         let text = "INT. HOUSE - DAY\n\nMARY\nHello.\n"
-        let (storage, fmt) = formatted(text)
-        let dialogueIndex = (text as NSString).range(of: "Hello.").location
-        let style = paragraphStyle(storage, at: dialogueIndex)
-        #expect(style?.firstLineHeadIndent == 10 * fmt.charWidth)
+        let (attr, fmt) = formatted(text)
+        let idx = index(of: "Hello.", in: text, attr)
+        #expect(paragraphStyle(attr, at: idx)?.firstLineHeadIndent == 10 * fmt.charWidth)
     }
 
     @Test func sceneHeadingIsBold() {
         let text = "INT. HOUSE - DAY\n\nAction.\n"
-        let (storage, _) = formatted(text)
-        let f = font(storage, at: 0)
+        let (attr, _) = formatted(text)
+        let f = font(attr, at: attr.startIndex)
         #expect(f?.fontDescriptor.symbolicTraits.contains(.bold) == true)
     }
 
     @Test func actionIsNotBold() {
         let text = "INT. HOUSE - DAY\n\nAction line.\n"
-        let (storage, _) = formatted(text)
-        let idx = (text as NSString).range(of: "Action line.").location
-        let f = font(storage, at: idx)
+        let (attr, _) = formatted(text)
+        let idx = index(of: "Action line.", in: text, attr)
+        let f = font(attr, at: idx)
         #expect(f?.fontDescriptor.symbolicTraits.contains(.bold) == false)
     }
 
     @Test func transitionIsRightAligned() {
         let text = "Action.\n\nCUT TO:\n\nINT. NEXT - DAY\n"
-        let (storage, _) = formatted(text)
-        let idx = (text as NSString).range(of: "CUT TO:").location
-        #expect(paragraphStyle(storage, at: idx)?.alignment == .right)
+        let (attr, _) = formatted(text)
+        let idx = index(of: "CUT TO:", in: text, attr)
+        #expect(paragraphStyle(attr, at: idx)?.alignment == .right)
     }
 
     @Test func inlineItalicEmphasisAppliesItalicFont() {
         let text = "INT. HOUSE - DAY\n\nMARY\nIt's a *long* day.\n"
-        let (storage, _) = formatted(text)
+        let (attr, _) = formatted(text)
         // Index of the "l" inside "*long*".
-        let idx = (text as NSString).range(of: "long").location
-        let f = font(storage, at: idx)
+        let idx = index(of: "long", in: text, attr)
+        let f = font(attr, at: idx)
         #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+    }
+
+    @Test func emphasisMarkersStayVisible() {
+        // Fountain shows emphasis markers while editing — they must survive styling.
+        let text = "INT. HOUSE - DAY\n\nMARY\nIt's a *long* _slow_ day.\n"
+        let (attr, _) = formatted(text)
+        let rendered = String(attr.characters)
+        #expect(rendered.contains("*long*"))
+        #expect(rendered.contains("_slow_"))
+        #expect(rendered == text)
     }
 
     @Test func highlightingDimsNonSurtitledLines() {
         let text = "INT. HOUSE - DAY\n\nA kettle boils.\n\nMARY\nHello there.\n"
-        let (storage, _) = formatted(text, highlightingSurtitled: true)
+        let (attr, _) = formatted(text, highlightingSurtitled: true)
 
-        let action = (text as NSString).range(of: "A kettle boils.").location
-        let cue = (text as NSString).range(of: "MARY").location
+        let action = index(of: "A kettle boils.", in: text, attr)
+        let cue = index(of: "MARY", in: text, attr)
         // Action and the character cue are not surtitled — both fade.
-        #expect(foregroundAlpha(storage, at: action) == 0.3)
-        #expect(foregroundAlpha(storage, at: cue) == 0.3)
+        #expect(foregroundAlpha(attr, at: action) == 0.3)
+        #expect(foregroundAlpha(attr, at: cue) == 0.3)
     }
 
     @Test func highlightingKeepsSurtitledLinesOpaque() {
         let text = "MARY\nHello there.\n\n~Singing in the rain\n"
-        let (storage, _) = formatted(text, highlightingSurtitled: true)
+        let (attr, _) = formatted(text, highlightingSurtitled: true)
 
-        let dialogue = (text as NSString).range(of: "Hello there.").location
-        let lyric = (text as NSString).range(of: "Singing").location
-        #expect(foregroundAlpha(storage, at: dialogue) == 1.0)
-        #expect(foregroundAlpha(storage, at: lyric) == 1.0)
+        let dialogue = index(of: "Hello there.", in: text, attr)
+        let lyric = index(of: "Singing", in: text, attr)
+        #expect(foregroundAlpha(attr, at: dialogue) == 1.0)
+        #expect(foregroundAlpha(attr, at: lyric) == 1.0)
     }
 
     @Test func highlightingKeepsDisplayCuesOpaque() {
         // A standalone (THUNDER) is surtitled, so it stays bright while the
         // surrounding action dims.
         let text = "A door creaks.\n\n(THUNDER)\n\nA kettle boils.\n"
-        let (storage, _) = formatted(text, highlightingSurtitled: true)
+        let (attr, _) = formatted(text, highlightingSurtitled: true)
 
-        let cue = (text as NSString).range(of: "(THUNDER)").location
-        let action = (text as NSString).range(of: "A kettle boils.").location
-        #expect(foregroundAlpha(storage, at: cue) == 1.0)
-        #expect(foregroundAlpha(storage, at: action) == 0.3)
+        let cue = index(of: "(THUNDER)", in: text, attr)
+        let action = index(of: "A kettle boils.", in: text, attr)
+        #expect(foregroundAlpha(attr, at: cue) == 1.0)
+        #expect(foregroundAlpha(attr, at: action) == 0.3)
     }
 
     @Test func nothingDimsWhenHighlightDisabled() {
         let text = "INT. HOUSE - DAY\n\nA kettle boils.\n"
-        let (storage, _) = formatted(text)
-        let action = (text as NSString).range(of: "A kettle boils.").location
-        #expect(foregroundAlpha(storage, at: action) == 1.0)
+        let (attr, _) = formatted(text)
+        let action = index(of: "A kettle boils.", in: text, attr)
+        #expect(foregroundAlpha(attr, at: action) == 1.0)
     }
 
     @Test func everyCharacterIsMonospaced() {
         let text = "INT. HOUSE - DAY\n\nAction with words.\n"
-        let (storage, _) = formatted(text)
+        let (attr, _) = formatted(text)
         var allFixedPitch = true
-        storage.enumerateAttribute(.font, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
-            if let f = value as? NSFont, !f.fontDescriptor.symbolicTraits.contains(.monoSpace) {
+        for run in attr.runs {
+            guard let f = run.attributes.appKit.font else { continue }
+            if !f.fontDescriptor.symbolicTraits.contains(.monoSpace) {
                 // Courier reports fixed pitch via the trait; tolerate fonts that
                 // don't set it by also accepting equal advance widths.
                 let a = ("i" as NSString).size(withAttributes: [.font: f]).width
@@ -143,5 +168,15 @@ struct ScriptFormatterTests {
             }
         }
         #expect(allFixedPitch)
+    }
+
+    @Test func utf16OffsetsRoundTripThroughAttributedStringIndices() {
+        // The formatter maps parser UTF-16 offsets onto AttributedString indices;
+        // that mapping must be lossless in both directions.
+        let text = "INT. HOUSE - DAY\n\nMARY\nHello.\n"
+        let attr = AttributedString(text)
+        let ns = (text as NSString).range(of: "MARY")
+        let range = Range(ns, in: attr)!
+        #expect(NSRange(range, in: attr) == ns)
     }
 }
