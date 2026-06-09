@@ -1,10 +1,10 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.4
 import PackageDescription
 
 let package = Package(
     name: "FountainKit",
     platforms: [
-        .macOS(.v14),
+        .macOS(.v27),
     ],
     products: [
         .library(name: "FountainKit", targets: ["FountainKit"]),

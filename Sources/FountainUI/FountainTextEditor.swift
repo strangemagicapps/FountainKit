@@ -11,6 +11,7 @@
 
 import SwiftUI
 import AppKit
+import FountainKit
 
 /// A two-way channel between SwiftUI views (e.g. the navigator) and the
 /// underlying `NSTextView`: SwiftUI can jump the caret, and the editor reports
@@ -41,30 +42,60 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// When `true`, non-surtitled lines are dimmed to spotlight the surtitled ones.
     var highlightsSurtitledLines: Bool
 
+    /// When `true`, a left gutter labels each paragraph with its element type.
+    var showsElementGutter: Bool
+
     /// Bridge used by the navigator to move the cursor.
     var bridge: EditorBridge
 
     /// Editor point size for the base font.
     private let fontSize: CGFloat = 13
 
+    /// Vertical text-container inset (matches the original layout).
+    private let topInset: CGFloat = 28
+
+    /// Left text-container inset: a narrow margin normally, widened to host the
+    /// element-type gutter when it's shown.
+    private func leftInset(gutter: Bool) -> CGFloat {
+        gutter ? GutterTextView.gutterWidth : 48
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text)
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSTextView.scrollableTextView()
+        // Build the TextKit 2 stack explicitly so the document view is our
+        // `GutterTextView` subclass — the macOS 27 viewport-layout hooks the
+        // gutter relies on are only reachable by overriding them on the view.
+        let contentStorage = NSTextContentStorage()
+        let layoutManager = NSTextLayoutManager()
+        contentStorage.addTextLayoutManager(layoutManager)
+        let container = NSTextContainer(
+            size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        layoutManager.textContainer = container
+
+        let textView = GutterTextView(frame: .zero, textContainer: container)
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude,
+                                  height: CGFloat.greatestFiniteMagnitude)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+
+        let scrollView = NSScrollView()
         scrollView.hasVerticalScroller = true
         scrollView.borderType = .noBorder
         scrollView.drawsBackground = true
+        scrollView.documentView = textView
 
-        guard let textView = scrollView.documentView as? NSTextView else {
-            return scrollView
-        }
         context.coordinator.textView = textView
 
         let font = FontCatalog.font(named: fontName, size: fontSize)
         context.coordinator.fontName = fontName
         context.coordinator.highlightsSurtitledLines = highlightsSurtitledLines
+        context.coordinator.showsElementGutter = showsElementGutter
         context.coordinator.formatter = ScriptFormatter(
             baseFont: font, highlightsSurtitledLines: highlightsSurtitledLines)
 
@@ -85,11 +116,8 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.font = font
         textView.textColor = .textColor
         textView.backgroundColor = .textBackgroundColor
-        textView.textContainerInset = NSSize(width: 48, height: 28)
-
-        // The view fills the available width; per-paragraph `tailIndent`
-        // values keep each element within its screenplay column.
-        textView.textContainer?.widthTracksTextView = true
+        textView.textContainerInset = NSSize(width: leftInset(gutter: showsElementGutter),
+                                             height: topInset)
 
         textView.typingAttributes = [
             .font: font,
@@ -97,6 +125,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         ]
 
         textView.string = text
+        textView.showsElementGutter = showsElementGutter
         context.coordinator.restyle()
 
         // Let the navigator drive the caret through the bridge, and report the
@@ -113,6 +142,15 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     func updateNSView(_ nsView: NSScrollView, context: Context) {
         context.coordinator.text = $text
         guard let textView = context.coordinator.textView else { return }
+
+        // Toggle the element-type gutter: widen/narrow the left inset to make
+        // room and let the text view repaint its labels.
+        if context.coordinator.showsElementGutter != showsElementGutter {
+            context.coordinator.showsElementGutter = showsElementGutter
+            textView.textContainerInset = NSSize(
+                width: leftInset(gutter: showsElementGutter), height: topInset)
+            textView.showsElementGutter = showsElementGutter
+        }
 
         // Rebuild the formatter and restyle the document when the app-wide
         // font preference changes or the surtitled-line highlight is toggled.
@@ -146,10 +184,11 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
-        weak var textView: NSTextView?
+        weak var textView: GutterTextView?
         var formatter: ScriptFormatter?
         var fontName: String?
         var highlightsSurtitledLines: Bool?
+        var showsElementGutter: Bool?
         var bridge: EditorBridge?
 
         init(text: Binding<String>) {
@@ -164,6 +203,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
 
         /// Re-derive screenplay styling from the current text and apply it to
         /// the text storage in place, leaving caret/selection/undo untouched.
+        /// The same parse also feeds the gutter's per-line labels.
         func restyle() {
             // Skip while the IME has marked text: re-setting attributes would
             // clobber the marked-text styling and can disrupt the composition.
@@ -173,8 +213,11 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
                   let formatter,
                   let storage = textView.textStorage,
                   !textView.hasMarkedText() else { return }
-            AttributedStringStorageBridge.apply(formatter.attributedString(for: textView.string),
-                                                to: storage)
+            let source = textView.string
+            let lines = FountainParser.parse(source)
+            textView.parsedLines = lines
+            AttributedStringStorageBridge.apply(
+                formatter.attributedString(for: source, lines: lines), to: storage)
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {

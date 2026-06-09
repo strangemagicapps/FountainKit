@@ -87,10 +87,14 @@ struct ScriptFormatter {
     /// attributed value-type `AttributedString`. Pure: no storage, no mutation,
     /// no side effects.
     func attributedString(for source: String) -> AttributedString {
+        attributedString(for: source, lines: FountainParser.parse(source))
+    }
+
+    /// As ``attributedString(for:)``, but reusing an already-computed parse so a
+    /// caller that also needs the lines (e.g. the editor's gutter) parses once.
+    func attributedString(for source: String, lines: [ParsedLine]) -> AttributedString {
         var attr = AttributedString(source)
         guard !source.isEmpty else { return attr }
-
-        let lines = FountainParser.parse(source)
 
         // Baseline over the whole string (clears any stale emphasis/indents in
         // a freshly built string and gives every glyph the editing font).

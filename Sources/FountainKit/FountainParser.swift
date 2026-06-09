@@ -69,6 +69,76 @@ public extension FountainElement {
             return false
         }
     }
+
+
+    var systemImage: String {
+        switch self {
+        case .empty:
+            "circle.dotted"
+        case .titlePage:
+            "text.document"
+        case .sceneHeading:
+            "play.rectangle"
+        case .action:
+            "text.justify.leading"
+        case .character:
+            "person"
+        case .dialogue:
+            "quote.bubble"
+        case .parenthetical:
+            "info.bubble"
+        case .cue:
+            "speaker.wave.2"
+        case .transition:
+            "arrow.right.square"
+        case .centered:
+            "text.aligncenter"
+        case .lyric:
+            "music.note"
+        case .section(_):
+            "number.sign"
+        case .synopsis:
+            "list.bullet.rectangle"
+        case .pageBreak:
+            "scissors"
+        }
+
+    }
+
+    /// A short human label for this element type, suitable for a gutter or
+    /// inspector. `nil` for ``empty`` so blank lines stay unlabelled.
+    var displayName: String? {
+        switch self {
+        case .empty:
+            nil
+        case .titlePage:
+            "Title"
+        case .sceneHeading:
+            "Scene"
+        case .action:
+            "Action"
+        case .character:
+            "Character"
+        case .dialogue:
+            "Dialogue"
+        case .parenthetical:
+            "Parenthetical"
+        case .cue:
+            "Cue"
+        case .transition:
+            "Transition"
+        case .centered:
+            "Centered"
+        case .lyric:
+            "Lyric"
+        case .section:
+            "Section"
+        case .synopsis:
+            "Synopsis"
+        case .pageBreak:
+            "Page Break"
+        }
+    }
 }
 
 /// A single classified line: its element type plus the UTF-16 offset range
