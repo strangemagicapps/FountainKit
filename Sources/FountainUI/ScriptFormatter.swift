@@ -15,12 +15,15 @@
 //  consuming `NSTextStorage` wants it). A thin adapter applies the result to a
 //  live text storage — see ``AttributedStringStorageBridge``.
 //
-//  Storing those two AppKit types as attribute values draws expected Swift 6
-//  "conformance of NSFont/NSParagraphStyle to Sendable is unavailable"
-//  warnings: both are explicitly non-`Sendable`. It is safe here — the whole
-//  type is `@MainActor` and the string is bridged to NSTextStorage on the main
-//  actor — but there is no clean per-site suppression for explicitly
-//  non-Sendable values.
+//  `NSFont` and `NSParagraphStyle` are explicitly non-`Sendable`, so the typed
+//  `container.appKit.font` / `.paragraphStyle` accessors emit "conformance to
+//  Sendable is unavailable" warnings under Swift 6 (one per access, ~20 here).
+//  They are bridged instead through `[NSAttributedString.Key: Any]`
+//  dictionaries — `AttributeContainer(_:)` to write and `Dictionary(_:
+//  including:)` to read — whose `Any` values carry no Sendable requirement. The
+//  result is identical attributes with no warnings. This is safe: the whole
+//  type is `@MainActor` and the string is bridged to `NSTextStorage` on the
+//  main actor.
 //
 //  Margins follow conventional industry layout, measured in character columns
 //  from the action (left) margin assuming a 10-character-per-inch typeface:
@@ -98,22 +101,23 @@ struct ScriptFormatter {
 
         // Baseline over the whole string (clears any stale emphasis/indents in
         // a freshly built string and gives every glyph the editing font).
-        var base = AttributeContainer()
-        base.appKit.font = baseFont
-        base.appKit.foregroundColor = .textColor
-        attr.setAttributes(base)
+        attr.setAttributes(AttributeContainer([
+            .font: baseFont,
+            .foregroundColor: NSColor.textColor,
+        ]))
 
         for line in lines {
             guard let range = range(of: line.range, in: attr) else { continue }
 
-            let container = attributes(for: line.element)
-            attr[range].mergeAttributes(container)
+            let elementAttributes = attributes(for: line.element)
+            attr[range].mergeAttributes(AttributeContainer(elementAttributes))
 
             // Fade the lines a performance would not surtitle, leaving the
             // surtitled lines at full strength. Applied over the element's own
             // colour so an already-muted line (a synopsis, say) only dims further.
             if highlightsSurtitledLines, !line.element.isSurtitled {
-                attr[range].appKit.foregroundColor = dimmed(colorOf(container))
+                let elementColor = (elementAttributes[.foregroundColor] as? NSColor) ?? .textColor
+                attr[range].appKit.foregroundColor = dimmed(elementColor)
             }
 
             switch line.element {
@@ -136,64 +140,79 @@ struct ScriptFormatter {
 
     // MARK: - Per-element attributes
 
-    private func attributes(for element: FountainElement) -> AttributeContainer {
-        var c = AttributeContainer()
+    /// The per-element attributes as an `[NSAttributedString.Key: Any]`
+    /// dictionary. Built as a dictionary (rather than via `container.appKit.*`)
+    /// so the non-`Sendable` `NSFont` / `NSParagraphStyle` values cross as `Any`
+    /// and don't trip Swift 6's Sendable-conformance warnings; the caller wraps
+    /// it in an `AttributeContainer`.
+    private func attributes(for element: FountainElement) -> [NSAttributedString.Key: Any] {
         switch element {
         case .empty, .action, .titlePage:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
+            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight)]
 
         case .sceneHeading:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
-                                                spacingBefore: charWidth)
-            c.appKit.font = bold(baseFont)
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                                           spacingBefore: charWidth),
+                .font: bold(baseFont),
+            ]
 
         case .character:
-            c.appKit.paragraphStyle = paragraph(head: Column.characterLeft,
-                                                tail: Column.actionRight)
+            return [.paragraphStyle: paragraph(head: Column.characterLeft,
+                                               tail: Column.actionRight)]
 
         case .parenthetical:
-            c.appKit.paragraphStyle = paragraph(head: Column.parenLeft,
-                                                tail: Column.parenRight)
+            return [.paragraphStyle: paragraph(head: Column.parenLeft,
+                                               tail: Column.parenRight)]
 
         case .dialogue:
-            c.appKit.paragraphStyle = paragraph(head: Column.dialogueLeft,
-                                                tail: Column.dialogueRight)
+            return [.paragraphStyle: paragraph(head: Column.dialogueLeft,
+                                               tail: Column.dialogueRight)]
 
         case .lyric:
-            c.appKit.paragraphStyle = paragraph(head: Column.dialogueLeft,
-                                                tail: Column.dialogueRight)
-            c.appKit.font = italic(baseFont)
+            return [
+                .paragraphStyle: paragraph(head: Column.dialogueLeft,
+                                           tail: Column.dialogueRight),
+                .font: italic(baseFont),
+            ]
 
         case .transition:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
-                                                alignment: .right, spacingBefore: charWidth)
+            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                                               alignment: .right, spacingBefore: charWidth)]
 
         case .centered:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
-                                                alignment: .center)
+            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                                               alignment: .center)]
 
         case .cue:
             // A standalone display cue (sound effect / stage direction): action
             // margin in italic so it reads as distinct from ordinary action.
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
-            c.appKit.font = italic(baseFont)
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .font: italic(baseFont),
+            ]
 
         case .pageBreak:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight,
-                                                alignment: .center)
-            c.appKit.foregroundColor = .tertiaryLabelColor
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                                           alignment: .center),
+                .foregroundColor: NSColor.tertiaryLabelColor,
+            ]
 
         case .section:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
-            c.appKit.font = bold(baseFont)
-            c.appKit.foregroundColor = .secondaryLabelColor
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .font: bold(baseFont),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
 
         case .synopsis:
-            c.appKit.paragraphStyle = paragraph(head: 0, tail: Column.actionRight)
-            c.appKit.font = italic(baseFont)
-            c.appKit.foregroundColor = .secondaryLabelColor
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .font: italic(baseFont),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
         }
-        return c
     }
 
     private func paragraph(head: CGFloat,
@@ -208,12 +227,6 @@ struct ScriptFormatter {
         p.lineHeightMultiple = 1.0
         p.paragraphSpacingBefore = spacingBefore
         return p
-    }
-
-    /// The foreground colour an element's attributes set, or the default text
-    /// colour when they leave it to the baseline.
-    private func colorOf(_ container: AttributeContainer) -> NSColor {
-        container.appKit.foregroundColor ?? .textColor
     }
 
     /// `color` at the dimmed opacity, wrapped in a dynamic provider so it
@@ -312,11 +325,15 @@ struct ScriptFormatter {
                           from start: AttributedString.Index,
                           to end: AttributedString.Index) {
         guard start < end else { return }
-        let runs = attr[start..<end].runs.map {
-            (range: $0.range, font: $0.appKit.font ?? baseFont)
+        // Read each run's font via the `[Key: Any]` bridge so the non-Sendable
+        // `NSFont` value never goes through the warning-emitting typed accessor.
+        let runs = attr[start..<end].runs.map { run -> (range: Range<AttributedString.Index>, font: NSFont) in
+            let attributes = (try? Dictionary(run.attributes, including: \.appKit)) ?? [:]
+            return (run.range, (attributes[.font] as? NSFont) ?? baseFont)
         }
         for run in runs {
-            attr[run.range].appKit.font = NSFontManager.shared.convert(run.font, toHaveTrait: trait)
+            let converted = NSFontManager.shared.convert(run.font, toHaveTrait: trait)
+            attr[run.range].mergeAttributes(AttributeContainer([.font: converted]))
         }
     }
 }
