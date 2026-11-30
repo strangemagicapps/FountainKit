@@ -12,8 +12,20 @@ The repository ships two library products from a single package:
 
 ## Requirements
 
-- macOS 14+
-- Swift 6.0
+- macOS 27+
+- Swift 6.4
+
+## Element-type gutter
+
+`FountainEditor` can label each paragraph with the element type the parser
+detected for it (Scene, Character, Parenthetical, …) in a left-hand gutter. It
+is off by default; pass `showsElementGutter: true` to turn it on:
+
+```swift
+FountainEditor(text: $text,
+               bridge: EditorBridge(),
+               showsElementGutter: true)
+```
 
 ## Installation
 
