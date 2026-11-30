@@ -18,6 +18,7 @@ public struct FountainEditor: View {
     @Binding private var text: String
     private let bridge: EditorBridge
     private let highlightsSurtitledLines: Bool
+    private let showsElementGutter: Bool
     @Default(.monospaceFontName) private var fontName
 
     /// - Parameters:
@@ -26,18 +27,24 @@ public struct FountainEditor: View {
     ///   - highlightsSurtitledLines: When `true`, lines that aren't surtitled
     ///     (everything but dialogue, lyrics, and display cues) are drawn at
     ///     reduced opacity, so the lines a performance would surtitle stand out.
+    ///   - showsElementGutter: When `true`, a left gutter labels each paragraph
+    ///     with its detected element type (Scene, Character, Parenthetical, …),
+    ///     making the parser's per-line classification visible while writing.
     public init(text: Binding<String>,
                 bridge: EditorBridge,
-                highlightsSurtitledLines: Bool = false) {
+                highlightsSurtitledLines: Bool = false,
+                showsElementGutter: Bool = false) {
         self._text = text
         self.bridge = bridge
         self.highlightsSurtitledLines = highlightsSurtitledLines
+        self.showsElementGutter = showsElementGutter
     }
 
     public var body: some View {
         FountainTextViewRepresentable(text: $text,
                                       fontName: fontName,
                                       highlightsSurtitledLines: highlightsSurtitledLines,
+                                      showsElementGutter: showsElementGutter,
                                       bridge: bridge)
     }
 }

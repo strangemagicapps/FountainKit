@@ -192,4 +192,33 @@ struct FountainParserTests {
         #expect(surtitled.allSatisfy { $0.isSurtitled })
         #expect(notSurtitled.contains { $0.isSurtitled } == false)
     }
+
+    @Test func displayNameLabelsEveryElementExceptEmpty() {
+        #expect(FountainElement.empty.displayName == nil)
+
+        let labelled: [(FountainElement, String)] = [
+            (.titlePage, "Title"),
+            (.sceneHeading, "Scene"),
+            (.action, "Action"),
+            (.character, "Character"),
+            (.dialogue, "Dialogue"),
+            (.parenthetical, "Parenthetical"),
+            (.cue, "Cue"),
+            (.transition, "Transition"),
+            (.centered, "Centered"),
+            (.lyric, "Lyric"),
+            (.section(level: 1), "Section"),
+            (.section(level: 3), "Section"),
+            (.synopsis, "Synopsis"),
+            (.pageBreak, "Page Break"),
+        ]
+        for (element, name) in labelled {
+            #expect(element.displayName == name)
+        }
+
+        // The gutter measures the widest label to size itself; keep that
+        // assumption (Parenthetical) honest.
+        let widest = labelled.map(\.1).max { $0.count < $1.count }
+        #expect(widest == "Parenthetical")
+    }
 }
