@@ -24,12 +24,27 @@ public final class EditorBridge {
     public var caretLocation: Int = 0
 
     @ObservationIgnored fileprivate var scrollHandler: ((Int) -> Void)?
+    @ObservationIgnored var undoCoalescingHandler: (() -> Void)?
 
     public init() {}
 
     /// Move the caret to `location`, scroll it into view and focus the editor.
     public func scroll(to location: Int) {
         scrollHandler?(location)
+    }
+
+    /// End the current run of typing as one undo step, so the next keystroke
+    /// starts a new one.
+    ///
+    /// Call this each time the host saves the document, including autosaves.
+    /// `NSTextView` merges continuous typing into a single undo step. Without
+    /// a break, typing that continues after a save joins the step from before
+    /// the save, so no new undo action is registered and the document is not
+    /// marked as edited. AppKit's `NSDocument` does this for its own text
+    /// views; a SwiftUI document host must do it itself, for example from its
+    /// `snapshot(contentType:)`.
+    public func breakUndoCoalescing() {
+        undoCoalescingHandler?()
     }
 }
 
@@ -140,6 +155,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         context.coordinator.bridge = bridge
         bridge.scrollHandler = { [weak coordinator = context.coordinator] location in
             coordinator?.scroll(to: location)
+        }
+        bridge.undoCoalescingHandler = { [weak textView] in
+            textView?.breakUndoCoalescing()
         }
         bridge.caretLocation = textView.selectedRange().location
 
