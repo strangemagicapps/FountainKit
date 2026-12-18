@@ -22,12 +22,24 @@ import FountainKit
 
 final class GutterTextView: NSTextView {
 
-    /// Width of the left text-container inset reserved for the gutter when on.
-    /// Wide enough for the longest label ("Parenthetical") at the caption size.
-    static let gutterWidth: CGFloat = 96
+    /// Width of the left text-container inset reserved for the gutter when on,
+    /// sized to the chosen label style: just an icon needs little; a name (up to
+    /// "Parenthetical" at the caption size) needs more; both need most.
+    static func gutterWidth(for style: GutterLabelStyle) -> CGFloat {
+        switch style {
+        case .icon: 44
+        case .text: 96
+        case .textAndIcon: 124
+        }
+    }
 
     /// Whether the element-type gutter is drawn.
     var showsElementGutter = false {
+        didSet { refreshGutter() }
+    }
+
+    /// How each line's label is drawn (name, icon, or both).
+    var gutterLabelStyle: GutterLabelStyle = .text {
         didSet { refreshGutter() }
     }
 
@@ -50,7 +62,6 @@ final class GutterTextView: NSTextView {
         let view = GutterOverlayView(frame: bounds)
         view.autoresizingMask = [.width, .height]
         view.originProvider = { [weak self] in self?.textContainerOrigin ?? .zero }
-        view.gutterWidth = Self.gutterWidth
         addSubview(view)
         overlay = view
         return view
@@ -66,29 +77,46 @@ final class GutterTextView: NSTextView {
     override func textViewportLayoutController(_ controller: NSTextViewportLayoutController,
                                                configureRenderingSurfaceFor textLayoutFragment: NSTextLayoutFragment) {
         super.textViewportLayoutController(controller, configureRenderingSurfaceFor: textLayoutFragment)
-        guard showsElementGutter, let name = label(for: textLayoutFragment) else { return }
-        pendingLabels.append(.init(text: name, y: textLayoutFragment.layoutFragmentFrame.minY))
+        guard showsElementGutter,
+              let element = element(for: textLayoutFragment),
+              let name = element.displayName else { return }
+        pendingLabels.append(.init(text: name,
+                                   symbolName: element.systemImage,
+                                   baselineY: baselineY(of: textLayoutFragment)))
     }
 
     override func textViewportLayoutControllerDidLayout(_ controller: NSTextViewportLayoutController) {
         super.textViewportLayoutControllerDidLayout(controller)
         if showsElementGutter {
-            makeOverlayIfNeeded().labels = pendingLabels
+            let overlay = makeOverlayIfNeeded()
+            overlay.labelStyle = gutterLabelStyle
+            overlay.labels = pendingLabels
         } else {
             overlay?.labels = []
         }
     }
 
-    // MARK: - Fragment → element label
+    /// The baseline of a fragment's first line, in text-container coordinates,
+    /// so the gutter label can sit on the same baseline as the paragraph's text
+    /// rather than aligning its (smaller) cap height to the fragment's top.
+    /// `glyphOrigin.y` is the baseline offset within the line fragment, whose own
+    /// top is `typographicBounds.minY` relative to the layout fragment.
+    private func baselineY(of fragment: NSTextLayoutFragment) -> CGFloat {
+        let top = fragment.layoutFragmentFrame.minY
+        guard let line = fragment.textLineFragments.first else { return top }
+        return top + line.typographicBounds.minY + line.glyphOrigin.y
+    }
 
-    /// The element label for a layout fragment, or `nil` when the line has none
-    /// (e.g. a blank line). `rangeInElement` is relative to the document origin,
-    /// so its location maps straight onto the parser's UTF-16 offsets.
-    private func label(for fragment: NSTextLayoutFragment) -> String? {
+    // MARK: - Fragment → element
+
+    /// The parsed element for a layout fragment, or `nil` when none applies.
+    /// `rangeInElement` is relative to the document origin, so its location maps
+    /// straight onto the parser's UTF-16 offsets.
+    private func element(for fragment: NSTextLayoutFragment) -> FountainElement? {
         guard let contentManager = textLayoutManager?.textContentManager else { return nil }
         let offset = contentManager.offset(from: contentManager.documentRange.location,
                                            to: fragment.rangeInElement.location)
-        return element(atUTF16Offset: offset)?.displayName
+        return element(atUTF16Offset: offset)
     }
 
     /// The element whose line range contains `offset` (UTF-16). Lines are
@@ -117,21 +145,31 @@ private final class GutterOverlayView: NSView {
 
     struct Label {
         let text: String
-        /// Top of the fragment in text-container coordinates.
-        let y: CGFloat
+        let symbolName: String
+        /// Baseline of the paragraph's first line, in text-container coordinates.
+        let baselineY: CGFloat
     }
 
     var labels: [Label] = [] {
         didSet { needsDisplay = true }
     }
 
+    /// How each label is rendered (name, icon, or both).
+    var labelStyle: GutterLabelStyle = .text {
+        didSet { if oldValue != labelStyle { needsDisplay = true } }
+    }
+
     /// Supplies the live `textContainerOrigin`, which offsets container-space
     /// fragment Ys into the view's coordinate space and locates the text margin.
     var originProvider: () -> NSPoint = { .zero }
-    var gutterWidth: CGFloat = GutterTextView.gutterWidth
 
     /// Gap between a label's trailing edge and the text margin.
     private static let trailingGap: CGFloat = 8
+    /// Gap between the icon and the name when both are shown.
+    private static let iconNameGap: CGFloat = 4
+    /// Point size of the gutter symbols — a touch larger than the 9pt name so
+    /// the two read with similar weight.
+    private static let iconPointSize: CGFloat = 10
 
     override var isFlipped: Bool { true }
 
@@ -142,18 +180,75 @@ private final class GutterOverlayView: NSView {
         guard !labels.isEmpty else { return }
 
         let origin = originProvider()
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 9, weight: .medium),
-            .foregroundColor: NSColor.tertiaryLabelColor,
-        ]
+        let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
+        let color = NSColor.tertiaryLabelColor
+        let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color]
         let trailingEdge = origin.x - Self.trailingGap
 
         for label in labels {
-            let string = label.text as NSString
-            let size = string.size(withAttributes: attributes)
-            let x = trailingEdge - size.width
-            guard x >= 0 else { continue }  // skip rather than overrun the margin
-            string.draw(at: NSPoint(x: x, y: origin.y + label.y), withAttributes: attributes)
+            // The paragraph's baseline in this view's (flipped) coordinates.
+            let baseline = origin.y + label.baselineY
+
+            switch labelStyle {
+            case .text:
+                draw(label.text, rightEdge: trailingEdge, baseline: baseline,
+                     font: font, attributes: attributes)
+            case .icon:
+                draw(symbol: label.symbolName, rightEdge: trailingEdge,
+                     baseline: baseline, font: font, color: color)
+            case .textAndIcon:
+                let textWidth = (label.text as NSString).size(withAttributes: attributes).width
+                draw(label.text, rightEdge: trailingEdge, baseline: baseline,
+                     font: font, attributes: attributes)
+                draw(symbol: label.symbolName,
+                     rightEdge: trailingEdge - textWidth - Self.iconNameGap,
+                     baseline: baseline, font: font, color: color)
+            }
+        }
+    }
+
+    /// Draws `text` right-aligned to `rightEdge`, sitting on `baseline`.
+    private func draw(_ text: String, rightEdge: CGFloat, baseline: CGFloat,
+                      font: NSFont, attributes: [NSAttributedString.Key: Any]) {
+        let string = text as NSString
+        let width = string.size(withAttributes: attributes).width
+        let x = rightEdge - width
+        guard x >= 0 else { return }  // skip rather than overrun the margin
+        // `draw(at:)` positions the text's top; offset up by the font's ascent
+        // so its baseline lands on the paragraph's baseline.
+        string.draw(at: NSPoint(x: x, y: baseline - font.ascender), withAttributes: attributes)
+    }
+
+    /// Draws the SF Symbol `name` right-aligned to `rightEdge`, vertically
+    /// centred on the text's cap height so it aligns with the label baseline.
+    private func draw(symbol name: String, rightEdge: CGFloat, baseline: CGFloat,
+                      font: NSFont, color: NSColor) {
+        guard let icon = Self.symbolImage(name, pointSize: Self.iconPointSize, color: color) else { return }
+        let size = icon.size
+        let x = rightEdge - size.width
+        guard x >= 0 else { return }
+        let centerY = baseline - font.capHeight / 2
+        let rect = NSRect(x: x, y: centerY - size.height / 2, width: size.width, height: size.height)
+        // `respectFlipped` keeps the symbol upright in this flipped view.
+        icon.draw(in: rect, from: .zero, operation: .sourceOver,
+                  fraction: 1, respectFlipped: true, hints: nil)
+    }
+
+    /// A `color`-tinted copy of an SF Symbol at the caption size. Filling with
+    /// the colour and keeping it only where the symbol has coverage
+    /// (`destinationIn`) gives `color.alpha × coverage` per pixel — exactly how
+    /// the text glyphs are tinted, so icon and name read at the same strength.
+    /// (A palette-colour configuration renders fainter; a `sourceAtop` tint over
+    /// a drawn template renders darker.) Built per draw so it tracks light/dark.
+    private static func symbolImage(_ name: String, pointSize: CGFloat, color: NSColor) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .medium)
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return nil }
+        return NSImage(size: symbol.size, flipped: false) { rect in
+            color.set()
+            rect.fill()
+            symbol.draw(in: rect, from: .zero, operation: .destinationIn, fraction: 1)
+            return true
         }
     }
 }

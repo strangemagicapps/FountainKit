@@ -45,6 +45,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// When `true`, a left gutter labels each paragraph with its element type.
     var showsElementGutter: Bool
 
+    /// How the gutter labels each line (name, icon, or both).
+    var gutterLabelStyle: GutterLabelStyle
+
     /// Bridge used by the navigator to move the cursor.
     var bridge: EditorBridge
 
@@ -55,9 +58,10 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     private let topInset: CGFloat = 28
 
     /// Left text-container inset: a narrow margin normally, widened to host the
-    /// element-type gutter when it's shown.
-    private func leftInset(gutter: Bool) -> CGFloat {
-        gutter ? GutterTextView.gutterWidth : 48
+    /// element-type gutter when it's shown — by however much the chosen label
+    /// style needs.
+    private func leftInset(gutterOn: Bool, style: GutterLabelStyle) -> CGFloat {
+        gutterOn ? GutterTextView.gutterWidth(for: style) : 48
     }
 
     func makeCoordinator() -> Coordinator {
@@ -96,6 +100,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         context.coordinator.fontName = fontName
         context.coordinator.highlightsSurtitledLines = highlightsSurtitledLines
         context.coordinator.showsElementGutter = showsElementGutter
+        context.coordinator.gutterLabelStyle = gutterLabelStyle
         context.coordinator.formatter = ScriptFormatter(
             baseFont: font, highlightsSurtitledLines: highlightsSurtitledLines)
 
@@ -116,8 +121,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.font = font
         textView.textColor = .textColor
         textView.backgroundColor = .textBackgroundColor
-        textView.textContainerInset = NSSize(width: leftInset(gutter: showsElementGutter),
-                                             height: topInset)
+        textView.textContainerInset = NSSize(
+            width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle),
+            height: topInset)
 
         textView.typingAttributes = [
             .font: font,
@@ -125,6 +131,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         ]
 
         textView.string = text
+        textView.gutterLabelStyle = gutterLabelStyle
         textView.showsElementGutter = showsElementGutter
         context.coordinator.restyle()
 
@@ -143,13 +150,19 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         context.coordinator.text = $text
         guard let textView = context.coordinator.textView else { return }
 
-        // Toggle the element-type gutter: widen/narrow the left inset to make
-        // room and let the text view repaint its labels.
-        if context.coordinator.showsElementGutter != showsElementGutter {
+        // Toggle the element-type gutter, or restyle its labels: either changes
+        // how wide the left inset must be, so resize it (with the correct origin
+        // in place) before letting the text view repaint its labels.
+        let gutterChanged = context.coordinator.showsElementGutter != showsElementGutter
+        let styleChanged = context.coordinator.gutterLabelStyle != gutterLabelStyle
+        if gutterChanged || styleChanged {
             context.coordinator.showsElementGutter = showsElementGutter
+            context.coordinator.gutterLabelStyle = gutterLabelStyle
             textView.textContainerInset = NSSize(
-                width: leftInset(gutter: showsElementGutter), height: topInset)
-            textView.showsElementGutter = showsElementGutter
+                width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle),
+                height: topInset)
+            if styleChanged { textView.gutterLabelStyle = gutterLabelStyle }
+            if gutterChanged { textView.showsElementGutter = showsElementGutter }
         }
 
         // Rebuild the formatter and restyle the document when the app-wide
@@ -189,6 +202,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         var fontName: String?
         var highlightsSurtitledLines: Bool?
         var showsElementGutter: Bool?
+        var gutterLabelStyle: GutterLabelStyle?
         var bridge: EditorBridge?
 
         init(text: Binding<String>) {
