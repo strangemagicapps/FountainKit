@@ -88,6 +88,34 @@ the written text gives the same elements, text and speeches. The writer
 doesn't reproduce a document as it was typed, so an editing app should save
 the text the user typed.
 
+## Fountain compatibility
+
+FountainKit follows the [Fountain syntax](https://fountain.io/syntax), with
+a few additions and some parts not yet supported.
+
+### Additions
+
+- **Square brackets** work as round ones do: `[she pauses]` is a
+  parenthetical, and `HEDDA [V.O.]` is a character cue with an extension.
+- **Display cues.** A line wholly in brackets outside dialogue, such as
+  `(THUNDER)`, is a `.cue` rather than action. Theatre scripts use these
+  for sound effects and other non-verbal moments.
+
+### Not yet supported
+
+| Spec feature | What FountainKit does now | Issue |
+| --- | --- | --- |
+| Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
+| Notes over several lines | Only notes that open and close on one line are recognised | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
+| Two-space line inside dialogue | Ends the dialogue block; the next line is action | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
+| Lyrics inside dialogue | A `~` line ends the dialogue block | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
+| Blank line after a scene heading | Not required, so a heading directly above action is still a heading | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Scene numbers `#1A#` | Kept in the heading text | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Dual dialogue `^` | Each speech is recognised, but the two aren't paired | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Title page keys and values | Lines are marked as title page but not split into keys and values | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Indentation and tabs in action | Kept in the source, trimmed from `ParsedElement.text` | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Escaped emphasis `\*` | FountainUI still shows the text as emphasised | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+
 ## Editor font
 
 `FountainEditor` doesn't store any settings. The host app keeps the chosen
