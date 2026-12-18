@@ -131,6 +131,17 @@ var body: some View {
 }
 ```
 
+## Saving and undo
+
+`NSTextView` merges a continuous run of typing into one undo step. If the
+user saves and then keeps typing without moving the caret, the new typing
+joins the step from before the save. No new undo action is registered, so a
+document host never sees the document as edited, and autosave does not run.
+
+Call `EditorBridge.breakUndoCoalescing()` each time the document is saved,
+including autosaves. In a SwiftUI `Document`, `snapshot(contentType:)` runs on
+the main actor at every save, so it is a good place to call it.
+
 ## Element-type gutter
 
 `FountainEditor` can label each paragraph with the element type the parser
