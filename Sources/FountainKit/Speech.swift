@@ -1,0 +1,131 @@
+//
+//  Speech.swift
+//  FountainKit
+//
+//  Grouping classified lines into speeches: a character cue and the lines
+//  spoken under it.
+//
+//  The parser already knows where a speech begins and ends — a character cue
+//  opens one, a blank line closes it — but it only ever reported that as a
+//  per-line classification, so every caller had to rediscover the grouping,
+//  and a caller that kept only the spoken lines lost the cue and with it the
+//  speaker's name. Emitting the grouping here means one definition of "a
+//  speech" for anything that captions, labels, or identifies performed speech.
+//
+//  No syntax changes. This reads the same plain text and stays a pure function
+//  of it.
+//
+
+import Foundation
+
+/// A character cue and the lines spoken under it.
+public struct Speech: Equatable, Sendable {
+
+    /// The cue line that opens the speech.
+    public let cue: ParsedLine
+
+    /// The speaker's name, as written but without Fountain's markup: the
+    /// forcing `@`, the dual-dialogue `^`, and any `(V.O.)` or `[V.O.]`
+    /// extension.
+    public let speaker: String
+
+    /// The dialogue, parenthetical and lyric lines under the cue, in document
+    /// order. Empty for a cue that has nothing under it yet.
+    public let lines: [ParsedLine]
+
+    /// UTF-16 offsets spanning the cue through the end of the last line,
+    /// terminator included — the extent of the whole speech in the text.
+    public var range: Range<Int> {
+        cue.range.lowerBound..<(lines.last?.range.upperBound ?? cue.range.upperBound)
+    }
+
+    /// Just the lines an audience hears: dialogue and sung lyric, without the
+    /// parentheticals that are performance notes rather than speech.
+    public var spokenLines: [ParsedLine] {
+        lines.filter(\.element.isSpokenAloud)
+    }
+
+    public init(cue: ParsedLine, speaker: String, lines: [ParsedLine]) {
+        self.cue = cue
+        self.speaker = speaker
+        self.lines = lines
+    }
+}
+
+public extension FountainParser {
+
+    /// Every speech in `text`, in document order.
+    static func speeches(from text: String) -> [Speech] {
+        speeches(in: parse(text), text: text)
+    }
+
+    /// Every speech among already-classified lines, in document order.
+    ///
+    /// Takes the parse rather than redoing it, because callers that want both
+    /// the line classification and the grouping shouldn't pay for two passes
+    /// over the document on every keystroke.
+    static func speeches(in parsed: [ParsedLine], text: String) -> [Speech] {
+        let ns = text as NSString
+        var speeches: [Speech] = []
+        var index = parsed.startIndex
+
+        while index < parsed.endIndex {
+            guard parsed[index].element == .character else {
+                index += 1
+                continue
+            }
+
+            let cue = parsed[index]
+            index += 1
+
+            var lines: [ParsedLine] = []
+            while index < parsed.endIndex, belongsToSpeech(parsed[index].element) {
+                lines.append(parsed[index])
+                index += 1
+            }
+
+            speeches.append(Speech(cue: cue,
+                                   speaker: speakerName(inCueAt: cue.range, of: ns),
+                                   lines: lines))
+        }
+
+        return speeches
+    }
+
+    /// Whether a line continues the speech opened by a cue.
+    ///
+    /// Lyric is in alongside dialogue: a sung line is speech the audience hears
+    /// and is surtitled, so leaving it out would give a song no speaker.
+    /// Everything else — a blank line, an action line, the next cue — ends the
+    /// speech, which is the parser's own rule for leaving a dialogue block.
+    ///
+    /// A standalone display cue such as `(THUNDER)` is never part of a speech.
+    /// The parser only classifies a line as ``FountainElement/cue`` outside a
+    /// dialogue block, so it cannot follow a speech's lines without a blank
+    /// line between them; and it has no speaker, so a caption must not fold
+    /// it into the speech before or after.
+    private static func belongsToSpeech(_ element: FountainElement) -> Bool {
+        switch element {
+        case .dialogue, .parenthetical, .lyric: true
+        default: false
+        }
+    }
+
+    /// The speaker's name from a character-cue line.
+    ///
+    /// Strips what is markup rather than name: the `@` that forces a cue, the
+    /// `^` that marks dual dialogue, and extensions like `(V.O.)` or `[CONT'D]`
+    /// — the same things `isCharacterCue` already ignores when deciding whether
+    /// a line *is* a cue, so the two can't disagree about what the name is.
+    private static func speakerName(inCueAt range: Range<Int>, of text: NSString) -> String {
+        let nsRange = NSRange(location: range.lowerBound, length: range.count)
+        var name = text.substring(with: nsRange)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if name.hasPrefix("@") { name.removeFirst() }
+        if name.hasSuffix("^") { name.removeLast() }
+        name = name.replacingOccurrences(of: FountainParser.extensionPattern, with: "",
+                                         options: .regularExpression)
+        return name.trimmingCharacters(in: .whitespaces)
+    }
+}
