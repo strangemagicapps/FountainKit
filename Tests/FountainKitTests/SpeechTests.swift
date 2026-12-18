@@ -293,7 +293,7 @@ struct BracketTests {
         #expect(!elements(text).contains(.cue))
     }
 
-    @Test("A note inside a speech is not a parenthetical")
+    @Test("A note inside a speech is a note, not a parenthetical")
     func notesInsideASpeech() {
         let text = """
         HEDDA
@@ -302,12 +302,26 @@ struct BracketTests {
 
         """
         let speech = FountainParser.speeches(from: text)[0]
-        #expect(!speech.lines.map(\.element).contains(.parenthetical))
-        // Recording what it *is*, which this change didn't introduce and
-        // doesn't fix: inside a dialogue block a note reads as dialogue, so it
-        // would be surtitled like any other line. Tracked in #8: notes must
-        // never reach the audience.
-        #expect(speech.lines.map(\.element) == [.dialogue, .dialogue])
+        #expect(speech.lines.map(\.element) == [.dialogue, .note])
+        #expect(speech.spokenLines.count == 1, "a note is never spoken")
+    }
+
+    @Test("A note between two lines keeps its place in the speech")
+    func noteBetweenLinesStaysInTheSpeech() {
+        // A caption hint written between two lines must be read in context,
+        // so it must neither end the speech nor be surtitled.
+        let text = """
+        HEDDA
+        Is there tea?
+        [[caption: break]]
+        There is never any tea.
+
+        """
+        let speeches = FountainParser.speeches(from: text)
+        #expect(speeches.count == 1)
+        #expect(speeches[0].lines.map(\.element) == [.dialogue, .note, .dialogue])
+        #expect(speeches[0].lines[1].notes.map(\.text) == ["caption: break"])
+        #expect(speeches[0].spokenLines.count == 2)
     }
 
     @Test("A cue extension in square brackets is markup, not name")

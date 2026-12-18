@@ -62,6 +62,9 @@ struct ScriptFormatter {
     /// performance would surtitle stand out at full strength.
     let highlightsSurtitledLines: Bool
 
+    /// Colour of a Fountain note, whether on its own line or inside another.
+    private static let noteColor = NSColor.secondaryLabelColor
+
     /// Opacity applied to non-surtitled lines while ``highlightsSurtitledLines`` is on.
     private static let dimmedOpacity: CGFloat = 0.3
 
@@ -125,6 +128,17 @@ struct ScriptFormatter {
                 break // no inline emphasis in structural lines
             default:
                 applyEmphasis(in: &attr, lineRange: range)
+            }
+
+            // Mute notes inside another line the way a note line is muted, so
+            // `Hello. [[a note]]` doesn't read as one line of dialogue. They are
+            // never surtitled, so they also dim with the highlight.
+            if line.element != .note {
+                for note in line.notes {
+                    guard let noteRange = self.range(of: note.range, in: attr) else { continue }
+                    attr[noteRange].appKit.foregroundColor = highlightsSurtitledLines
+                        ? dimmed(Self.noteColor) : Self.noteColor
+                }
             }
         }
 
@@ -211,6 +225,14 @@ struct ScriptFormatter {
                 .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
                 .font: italic(baseFont),
                 .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+
+        case .note:
+            // A note to collaborators: action margin, muted, like a synopsis
+            // but upright so the two can be told apart.
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .foregroundColor: Self.noteColor,
             ]
         }
     }

@@ -37,6 +37,11 @@ public enum FountainElement: Equatable, Sendable {
     case section(level: Int)
     case synopsis
     case pageBreak
+    /// A line holding nothing but one or more Fountain notes, `[[...]]` — a
+    /// message to a collaborator that is never performed or printed. The
+    /// notes themselves are on ``ParsedLine/notes``. A note line inside a
+    /// dialogue block does not end it.
+    case note
 }
 
 public extension FountainElement {
@@ -102,6 +107,8 @@ public extension FountainElement {
             "list.bullet.rectangle"
         case .pageBreak:
             "scissors"
+        case .note:
+            "note.text"
         }
 
     }
@@ -138,6 +145,8 @@ public extension FountainElement {
             "Synopsis"
         case .pageBreak:
             "Page Break"
+        case .note:
+            "Note"
         }
     }
 }
@@ -151,9 +160,35 @@ public struct ParsedLine: Equatable, Sendable {
     public let range: Range<Int>
     public let element: FountainElement
 
-    public init(range: Range<Int>, element: FountainElement) {
+    /// The Fountain notes on this line, in order. A line that is nothing but
+    /// notes is a ``FountainElement/note``; any other line keeps its own
+    /// element and carries its inline notes here, so `Hello. [[a note]]` is
+    /// still dialogue.
+    public let notes: [Note]
+
+    public init(range: Range<Int>, element: FountainElement, notes: [Note] = []) {
         self.range = range
         self.element = element
+        self.notes = notes
+    }
+}
+
+/// A Fountain note, `[[...]]`: text for collaborators that is never
+/// performed or printed.
+///
+/// FountainKit gives the note's text as written and attaches no meaning to
+/// it; conventions layered on top, such as a `caption:` prefix, are for the
+/// caller to read. A note must open and close on the same line.
+public struct Note: Equatable, Sendable {
+    /// What is between the brackets, with surrounding whitespace trimmed.
+    public let text: String
+
+    /// UTF-16 offsets of the whole note, brackets included.
+    public let range: Range<Int>
+
+    public init(text: String, range: Range<Int>) {
+        self.text = text
+        self.range = range
     }
 }
 
@@ -209,7 +244,10 @@ public enum FountainParser {
         var inDialogue = false
 
         for i in lines.indices {
-            let trimmed = lines[i].content.trimmingCharacters(in: .whitespaces)
+            // Classify the line as though its notes weren't there: a note never
+            // changes what kind of line it sits on.
+            let (notes, withoutNotes) = extractNotes(from: lines[i])
+            let trimmed = withoutNotes.trimmingCharacters(in: .whitespaces)
             let isEmpty = trimmed.isEmpty
             let prevEmpty = i == 0 || lines[i - 1].content.trimmingCharacters(in: .whitespaces).isEmpty
             let nextEmpty = i == lines.count - 1 || lines[i + 1].content.trimmingCharacters(in: .whitespaces).isEmpty
@@ -219,6 +257,10 @@ public enum FountainParser {
             if i < titlePageEnd {
                 element = .titlePage
                 inDialogue = false
+            } else if isEmpty, !notes.isEmpty {
+                // Nothing but notes. Leaves `inDialogue` alone: a note between
+                // two lines of a speech does not end the speech.
+                element = .note
             } else if isEmpty {
                 element = .empty
                 inDialogue = false
@@ -261,7 +303,7 @@ public enum FountainParser {
                 inDialogue = false
             }
 
-            result.append(ParsedLine(range: lines[i].fullRange, element: element))
+            result.append(ParsedLine(range: lines[i].fullRange, element: element, notes: notes))
         }
 
         return result
@@ -319,6 +361,43 @@ public enum FountainParser {
             location = end
         }
         return lines
+    }
+
+    // MARK: - Notes
+
+    /// The notes on `line`, and its content with them removed.
+    ///
+    /// A note runs from `[[` to the next `]]` on the same line. An unclosed
+    /// `[[` is left as ordinary text, so a note still being typed doesn't
+    /// change how the lines below it are read.
+    private static func extractNotes(from line: Line) -> (notes: [Note], remainder: String) {
+        let content = line.content as NSString
+        guard content.range(of: "[[").location != NSNotFound else { return ([], line.content) }
+
+        var notes: [Note] = []
+        var remainder = ""
+        var cursor = 0
+        while cursor < content.length {
+            let rest = NSRange(location: cursor, length: content.length - cursor)
+            let open = content.range(of: "[[", range: rest)
+            guard open.location != NSNotFound else { break }
+            let afterOpen = open.location + open.length
+            let close = content.range(of: "]]", range: NSRange(location: afterOpen,
+                                                               length: content.length - afterOpen))
+            guard close.location != NSNotFound else { break }
+
+            remainder += content.substring(with: NSRange(location: cursor,
+                                                         length: open.location - cursor))
+            let text = content.substring(with: NSRange(location: afterOpen,
+                                                       length: close.location - afterOpen))
+            let start = line.fullRange.lowerBound + open.location
+            let end = line.fullRange.lowerBound + close.location + close.length
+            notes.append(Note(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                              range: start..<end))
+            cursor = close.location + close.length
+        }
+        remainder += content.substring(from: cursor)
+        return (notes, remainder)
     }
 
     // MARK: - Title page
