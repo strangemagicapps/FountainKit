@@ -5,7 +5,6 @@
 //  Tests for grouping classified lines into speeches.
 //
 
-import Foundation
 import Testing
 @testable import FountainKit
 
@@ -18,10 +17,8 @@ struct SpeechTests {
 
     /// The text of each line of the speech at `index`, cue excluded.
     private func lines(_ text: String, speech index: Int) -> [String] {
-        let ns = text as NSString
-        return FountainParser.speeches(from: text)[index].lines.map {
-            ns.substring(with: NSRange(location: $0.range.lowerBound, length: $0.range.count))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+        FountainParser.speeches(from: text)[index].lines.map {
+            String(text[utf16: $0.range].trimmed)
         }
     }
 

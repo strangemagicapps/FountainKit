@@ -12,7 +12,6 @@
 //  on any thread or actor.
 //
 
-import Foundation
 
 /// The kind of screenplay element a single line represents.
 ///
@@ -247,10 +246,10 @@ public enum FountainParser {
             // Classify the line as though its notes weren't there: a note never
             // changes what kind of line it sits on.
             let (notes, withoutNotes) = extractNotes(from: lines[i])
-            let trimmed = withoutNotes.trimmingCharacters(in: .whitespaces)
+            let trimmed = String(withoutNotes.trimmed)
             let isEmpty = trimmed.isEmpty
-            let prevEmpty = i == 0 || lines[i - 1].content.trimmingCharacters(in: .whitespaces).isEmpty
-            let nextEmpty = i == lines.count - 1 || lines[i + 1].content.trimmingCharacters(in: .whitespaces).isEmpty
+            let prevEmpty = i == 0 || lines[i - 1].content.trimmed.isEmpty
+            let nextEmpty = i == lines.count - 1 || lines[i + 1].content.trimmed.isEmpty
 
             let element: FountainElement
 
@@ -312,24 +311,18 @@ public enum FountainParser {
     /// Extract the navigable outline (scene headings and `#` sections) from
     /// `text`, in document order.
     public static func outline(from text: String) -> [OutlineItem] {
-        let ns = text as NSString
         var items: [OutlineItem] = []
         for line in parse(text) {
-            let nsRange = NSRange(location: line.range.lowerBound, length: line.range.count)
             switch line.element {
             case .sceneHeading:
-                var title = ns.substring(with: nsRange)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                var title = text[utf16: line.range].trimmed
                 if title.hasPrefix(".") { title.removeFirst() }
                 items.append(OutlineItem(location: line.range.lowerBound,
-                                         title: title, kind: .scene))
+                                         title: String(title), kind: .scene))
             case .section(let level):
-                var title = ns.substring(with: nsRange)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                title = String(title.drop(while: { $0 == "#" }))
-                    .trimmingCharacters(in: .whitespaces)
+                let title = text[utf16: line.range].trimmed.drop { $0 == "#" }.trimmed
                 items.append(OutlineItem(location: line.range.lowerBound,
-                                         title: title, kind: .section(level: level)))
+                                         title: String(title), kind: .section(level: level)))
             default:
                 break
             }
@@ -344,23 +337,51 @@ public enum FountainParser {
         let content: String         // excludes the line terminator
     }
 
+    /// Splits `text` into lines. A line ends at `\n`, `\r\n`, `\r`, U+0085
+    /// (next line), U+2028 (line separator) or U+2029 (paragraph separator);
+    /// a final terminator doesn't start an empty line. Works on Unicode
+    /// scalars because Swift reads `\r\n` as one `Character`, and counts
+    /// UTF-16 units for the ranges.
     private static func splitLines(_ text: String) -> [Line] {
-        let ns = text as NSString
-        let length = ns.length
-        guard length > 0 else { return [] }
-
+        let scalars = text.unicodeScalars
         var lines: [Line] = []
-        var location = 0
-        while location < length {
-            var start = 0, end = 0, contentsEnd = 0
-            ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd,
-                            for: NSRange(location: location, length: 0))
-            let content = ns.substring(with: NSRange(location: start, length: contentsEnd - start))
-            lines.append(Line(fullRange: start..<end, content: content))
-            if end == location { break } // safety against non-advancing ranges
-            location = end
+        var lineStart = scalars.startIndex
+        var lineStartOffset = 0
+        var offset = 0
+        var index = scalars.startIndex
+
+        while index < scalars.endIndex {
+            let scalar = scalars[index]
+            let next = scalars.index(after: index)
+            offset += scalar.utf16.count
+
+            guard isLineTerminator(scalar) else {
+                index = next
+                continue
+            }
+            var end = next
+            if scalar == "\r", end < scalars.endIndex, scalars[end] == "\n" {
+                end = scalars.index(after: end)
+                offset += 1
+            }
+            lines.append(Line(fullRange: lineStartOffset..<offset,
+                              content: String(scalars[lineStart..<index])))
+            lineStart = end
+            lineStartOffset = offset
+            index = end
+        }
+        if lineStart < scalars.endIndex {
+            lines.append(Line(fullRange: lineStartOffset..<offset,
+                              content: String(scalars[lineStart...])))
         }
         return lines
+    }
+
+    private static func isLineTerminator(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar {
+        case "\n", "\r", "\u{85}", "\u{2028}", "\u{2029}": true
+        default: false
+        }
     }
 
     // MARK: - Notes
@@ -371,32 +392,23 @@ public enum FountainParser {
     /// `[[` is left as ordinary text, so a note still being typed doesn't
     /// change how the lines below it are read.
     private static func extractNotes(from line: Line) -> (notes: [Note], remainder: String) {
-        let content = line.content as NSString
-        guard content.range(of: "[[").location != NSNotFound else { return ([], line.content) }
+        let content = line.content
+        /// The UTF-16 offset in the document of a position in this line.
+        func documentOffset(_ index: String.Index) -> Int {
+            line.fullRange.lowerBound + content.utf16.distance(from: content.startIndex, to: index)
+        }
 
         var notes: [Note] = []
         var remainder = ""
-        var cursor = 0
-        while cursor < content.length {
-            let rest = NSRange(location: cursor, length: content.length - cursor)
-            let open = content.range(of: "[[", range: rest)
-            guard open.location != NSNotFound else { break }
-            let afterOpen = open.location + open.length
-            let close = content.range(of: "]]", range: NSRange(location: afterOpen,
-                                                               length: content.length - afterOpen))
-            guard close.location != NSNotFound else { break }
-
-            remainder += content.substring(with: NSRange(location: cursor,
-                                                         length: open.location - cursor))
-            let text = content.substring(with: NSRange(location: afterOpen,
-                                                       length: close.location - afterOpen))
-            let start = line.fullRange.lowerBound + open.location
-            let end = line.fullRange.lowerBound + close.location + close.length
-            notes.append(Note(text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                              range: start..<end))
-            cursor = close.location + close.length
+        var rest = content[...]
+        while let open = rest.firstRange(of: "[["),
+              let close = rest[open.upperBound...].firstRange(of: "]]") {
+            remainder += rest[..<open.lowerBound]
+            notes.append(Note(text: String(rest[open.upperBound..<close.lowerBound].trimmed),
+                              range: documentOffset(open.lowerBound)..<documentOffset(close.upperBound)))
+            rest = rest[close.upperBound...]
         }
-        remainder += content.substring(from: cursor)
+        remainder += rest
         return (notes, remainder)
     }
 
@@ -408,11 +420,11 @@ public enum FountainParser {
     /// if the very first line is a `key:` pair.
     private static func titlePageEndIndex(in lines: [Line]) -> Int {
         guard let first = lines.first,
-              isTitlePageKey(first.content.trimmingCharacters(in: .whitespaces))
+              isTitlePageKey(String(first.content.trimmed))
         else { return 0 }
 
         var i = 0
-        while i < lines.count, !lines[i].content.trimmingCharacters(in: .whitespaces).isEmpty {
+        while i < lines.count, !lines[i].content.trimmed.isEmpty {
             i += 1
         }
         return i
@@ -505,9 +517,7 @@ public enum FountainParser {
         if core.hasSuffix("^") { core.removeLast() }
         // Drop extensions in either bracket, e.g. "BOB (on the phone)" or
         // "BOB [V.O.]".
-        core = core.replacingOccurrences(of: extensionPattern, with: "",
-                                         options: .regularExpression)
-        core = core.trimmingCharacters(in: .whitespaces)
+        core = String(removingCueExtensions(from: core).trimmed)
 
         guard core.contains(where: { $0.isLetter }) else { return false }
         return isAllUppercase(core)
@@ -515,10 +525,13 @@ public enum FountainParser {
 
     // MARK: - Helpers
 
-    /// A cue extension in either bracket — `(V.O.)`, `[CONT'D]`. Shared so
-    /// that anything reading the speaker's name off a cue strips exactly what
-    /// ``isCharacterCue`` ignores when deciding whether a line *is* a cue.
-    static let extensionPattern = "[\\(\\[].*?[\\)\\]]"
+    /// `text` without cue extensions in either bracket — `(V.O.)`,
+    /// `[CONT'D]`. Shared so that anything reading the speaker's name off a
+    /// cue strips exactly what ``isCharacterCue`` ignores when deciding
+    /// whether a line *is* a cue.
+    static func removingCueExtensions(from text: some StringProtocol) -> String {
+        String(text).replacing(/[(\[].*?[)\]]/, with: "")
+    }
 
     /// True if the string contains at least one cased letter and no lowercase
     /// letters.

@@ -6,7 +6,6 @@
 //
 
 import Testing
-import Foundation
 @testable import FountainKit
 
 struct OutlineTests {
@@ -42,8 +41,10 @@ struct OutlineTests {
     @Test func locationsPointAtTheHeadingStart() {
         let text = "Action.\n\nINT. HOUSE - DAY\n"
         let outline = FountainParser.outline(from: text)
-        let expected = (text as NSString).range(of: "INT. HOUSE - DAY").location
-        #expect(outline.first?.location == expected)
+        // "Action.\n\n" is nine UTF-16 units.
+        #expect(outline.first?.location == 9)
+        #expect(outline.first.map { text[utf16: $0.location..<($0.location + 16)] }
+                == "INT. HOUSE - DAY")
     }
 
     @Test func documentWithNoHeadingsYieldsEmptyOutline() {
