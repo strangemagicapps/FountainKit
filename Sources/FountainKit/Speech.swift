@@ -80,7 +80,7 @@ public extension FountainParser {
             index += 1
 
             var lines: [ParsedLine] = []
-            while index < parsed.endIndex, belongsToSpeech(parsed[index].element) {
+            while index < parsed.endIndex, continuesSpeech(parsed[index].element) {
                 lines.append(parsed[index])
                 index += 1
             }
@@ -107,7 +107,7 @@ public extension FountainParser {
     /// dialogue block, so it cannot follow a speech's lines without a blank
     /// line between them; and it has no speaker, so a caption must not fold
     /// it into the speech before or after.
-    private static func belongsToSpeech(_ element: FountainElement) -> Bool {
+    static func continuesSpeech(_ element: FountainElement) -> Bool {
         switch element {
         case .dialogue, .parenthetical, .lyric, .note: true
         default: false
