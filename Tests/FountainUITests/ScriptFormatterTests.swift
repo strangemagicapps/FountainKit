@@ -58,6 +58,35 @@ struct ScriptFormatterTests {
         #expect(fmt.charWidth > 0)
     }
 
+    @Test func characterWidthIsOneColumn() {
+        // The screenplay margins are counted in columns, so the width of `0`
+        // must be the advance of every ASCII letter too. Checked for every
+        // family the font picker offers, without typesetting any text.
+        // (Not `maximumAdvancement`: Monaco has wider non-ASCII glyphs.)
+        func advance(of character: Character, in font: NSFont) -> CGFloat {
+            var unit = UniChar(character.utf16.first!)
+            var glyph: CGGlyph = 0
+            guard CTFontGetGlyphsForCharacters(font as CTFont, &unit, &glyph, 1) else { return 0 }
+            return font.advancement(forCGGlyph: glyph).width
+        }
+        for family in FontCatalog.monospacedFamilies {
+            let font = FontCatalog.font(named: family, size: 13)
+            let width = ScriptFormatter.measureCharWidth(font)
+            #expect(width > 0, "\(family)")
+            for character: Character in ["M", "i", "W"] {
+                #expect(abs(advance(of: character, in: font) - width) < 0.01, "\(family) \(character)")
+            }
+        }
+    }
+
+    @Test func buildingManyFormattersInARowIsSafe() {
+        // Regression guard for #21: building formatters back to back, as the
+        // tests here do, used to abort inside CoreText under parallel runs.
+        for _ in 0..<200 {
+            #expect(ScriptFormatter(baseFont: ScriptFormatter.scriptFont(size: 13)).charWidth > 0)
+        }
+    }
+
     @Test func characterCueIsIndented() {
         let text = "INT. HOUSE - DAY\n\nMARY\nHello.\n"
         let (attr, fmt) = formatted(text)
