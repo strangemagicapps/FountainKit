@@ -3,12 +3,11 @@
 //  FountainUI
 //
 //  Discovers the monospaced fonts installed on the system and resolves a
-//  stored font selection to a concrete `NSFont`. The user's choice is
-//  persisted app-wide (not per document) via the Defaults package.
+//  stored font selection to a concrete `NSFont`. Storing the user's choice
+//  is the host app's job: FountainUI only takes the name it is given.
 //
 
 import AppKit
-import Defaults
 
 enum FontCatalog {
 
@@ -55,10 +54,4 @@ enum FontCatalog {
         }
         return .monospacedSystemFont(ofSize: size, weight: .regular)
     }
-}
-
-extension Defaults.Keys {
-    /// The monospaced font used by every editor window. Defaults to SF Mono.
-    nonisolated static let monospaceFontName = Key<String>("monospaceFontName",
-                                                           default: FontCatalog.systemMono)
 }

@@ -8,12 +8,27 @@ The repository ships two library products from a single package:
 | Product | Description | Dependencies |
 | --- | --- | --- |
 | **FountainKit** | A self-contained Fountain parser and screenplay model (parsing, scene/section outline). No third-party dependencies. | — |
-| **FountainUI** | SwiftUI building blocks for editing and rendering Fountain — a fixed-width script editor, scene/section navigator, font catalog, and script formatter. | `FountainKit`, [Defaults](https://github.com/sindresorhus/Defaults) |
+| **FountainUI** | SwiftUI building blocks for editing and rendering Fountain — a fixed-width script editor, scene/section navigator, font catalog, and script formatter. | `FountainKit` |
 
 ## Requirements
 
 - macOS 27+
 - Swift 6.4
+
+## Editor font
+
+`FountainEditor` doesn't store any settings. The host app keeps the chosen
+font family and passes it in, for example with `@AppStorage`.
+`FountainFontPicker` lists the installed monospaced families:
+
+```swift
+@AppStorage("editorFont") private var fontName = FountainEditor.defaultFontName
+
+var body: some View {
+    FountainEditor(text: $text, bridge: bridge, fontName: fontName)
+        .toolbar { FountainFontPicker(selection: $fontName) }
+}
+```
 
 ## Element-type gutter
 

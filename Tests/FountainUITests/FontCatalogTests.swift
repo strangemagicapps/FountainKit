@@ -2,12 +2,11 @@
 //  FontCatalogTests.swift
 //  FountainUITests
 //
-//  Verifies monospace font discovery and resolution, plus the Defaults key.
+//  Verifies monospace font discovery and resolution, and the editor's default.
 //
 
 import Testing
 import AppKit
-import Defaults
 @testable import FountainUI
 
 @MainActor
@@ -15,7 +14,7 @@ struct FontCatalogTests {
 
     @Test func sfMonoIsTheFirstAndDefaultChoice() {
         #expect(FontCatalog.monospacedFamilies.first == FontCatalog.systemMono)
-        #expect(Defaults.Keys.monospaceFontName.defaultValue == FontCatalog.systemMono)
+        #expect(FountainEditor.defaultFontName == FontCatalog.systemMono)
     }
 
     @Test func discoversSeveralMonospaceFamiliesWithoutDuplicates() {

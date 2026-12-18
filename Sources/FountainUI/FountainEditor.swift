@@ -2,29 +2,35 @@
 //  FountainEditor.swift
 //  FountainUI
 //
-//  Public SwiftUI entry points for embedding a Fountain editor and its font
-//  control in a host app. Both read the app-wide monospace-font preference
-//  (persisted via Defaults) so the host doesn't need to know about fonts.
+//  The public SwiftUI entry point for embedding a Fountain editor in a host
+//  app. The host owns the editor's settings, including the font, and passes
+//  them in; FountainUI stores nothing of its own.
 //
 
 import SwiftUI
-import Defaults
 
 /// A screenplay-formatted Fountain text editor.
 ///
-/// Renders the bound text with screenplay typography in the app-wide
-/// monospace font, and exposes caret control / reporting through `bridge`.
+/// Renders the bound text with screenplay typography in the given monospaced
+/// font, and exposes caret control / reporting through `bridge`.
 public struct FountainEditor: View {
     @Binding private var text: String
     private let bridge: EditorBridge
     private let highlightsSurtitledLines: Bool
     private let showsElementGutter: Bool
     private let gutterLabelStyle: GutterLabelStyle
-    @Default(.monospaceFontName) private var fontName
+    private let fontName: String
+
+    /// The font family the editor uses when none is given: SF Mono, the
+    /// system monospaced face.
+    public static let defaultFontName = FontCatalog.systemMono
 
     /// - Parameters:
     ///   - text: The Fountain source to edit.
     ///   - bridge: Caret control / reporting channel.
+    ///   - fontName: The monospaced font family to edit in, such as one chosen
+    ///     with ``FountainFontPicker``. A family that isn't installed falls
+    ///     back to SF Mono.
     ///   - highlightsSurtitledLines: When `true`, lines that aren't surtitled
     ///     (everything but dialogue, lyrics, and display cues) are drawn at
     ///     reduced opacity, so the lines a performance would surtitle stand out.
@@ -35,11 +41,13 @@ public struct FountainEditor: View {
     ///     Symbol, or both. Ignored when `showsElementGutter` is `false`.
     public init(text: Binding<String>,
                 bridge: EditorBridge,
+                fontName: String = FountainEditor.defaultFontName,
                 highlightsSurtitledLines: Bool = false,
                 showsElementGutter: Bool = false,
                 gutterLabelStyle: GutterLabelStyle = .text) {
         self._text = text
         self.bridge = bridge
+        self.fontName = fontName
         self.highlightsSurtitledLines = highlightsSurtitledLines
         self.showsElementGutter = showsElementGutter
         self.gutterLabelStyle = gutterLabelStyle
@@ -52,23 +60,5 @@ public struct FountainEditor: View {
                                       showsElementGutter: showsElementGutter,
                                       gutterLabelStyle: gutterLabelStyle,
                                       bridge: bridge)
-    }
-}
-
-/// A menu picker for the app-wide editor font, listing every installed
-/// monospaced family with SF Mono as the default. Drop it into a toolbar.
-public struct FountainFontPicker: View {
-    @Default(.monospaceFontName) private var fontName
-
-    public init() {}
-
-    public var body: some View {
-        Picker("Editor Font", selection: $fontName) {
-            ForEach(FontCatalog.monospacedFamilies, id: \.self) { name in
-                Text(name).tag(name)
-            }
-        }
-        .pickerStyle(.menu)
-        .help("Choose the monospaced editor font (applies to all documents)")
     }
 }
