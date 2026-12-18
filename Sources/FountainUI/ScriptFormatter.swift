@@ -82,9 +82,24 @@ struct ScriptFormatter {
         .monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
-    private static func measureCharWidth(_ font: NSFont) -> CGFloat {
-        let w = ("0" as NSString).size(withAttributes: [.font: font]).width
-        return w > 0 ? w : font.pointSize * 0.6
+    /// The advance width of `0` in `font`, read from the font's own glyph
+    /// metrics.
+    ///
+    /// This doesn't measure a string with `size(withAttributes:)`. That path
+    /// builds a CoreText typesetter, and under parallel tests it
+    /// intermittently aborted inside CoreText while copying an attribute
+    /// dictionary that held a nil value (#21). A glyph's advance is the same
+    /// number without any typesetting.
+    static func measureCharWidth(_ font: NSFont) -> CGFloat {
+        var character: UniChar = 0x30   // "0"
+        var glyph: CGGlyph = 0
+        let width: CGFloat
+        if CTFontGetGlyphsForCharacters(font as CTFont, &character, &glyph, 1) {
+            width = font.advancement(forCGGlyph: glyph).width
+        } else {
+            width = 0
+        }
+        return width > 0 ? width : font.pointSize * 0.6
     }
 
     // MARK: - Building the styled string
