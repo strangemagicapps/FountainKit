@@ -27,6 +27,16 @@ FountainEditor(text: $text,
                showsElementGutter: true)
 ```
 
+Each label can be the element's name (the default), its SF Symbol, or both.
+The gutter widens to fit the choice:
+
+```swift
+FountainEditor(text: $text,
+               bridge: EditorBridge(),
+               showsElementGutter: true,
+               gutterLabelStyle: .textAndIcon)  // or .text, .icon
+```
+
 ## Installation
 
 Add the package to your `Package.swift`:

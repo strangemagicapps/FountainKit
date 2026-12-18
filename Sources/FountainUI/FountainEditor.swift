@@ -19,6 +19,7 @@ public struct FountainEditor: View {
     private let bridge: EditorBridge
     private let highlightsSurtitledLines: Bool
     private let showsElementGutter: Bool
+    private let gutterLabelStyle: GutterLabelStyle
     @Default(.monospaceFontName) private var fontName
 
     /// - Parameters:
@@ -30,14 +31,18 @@ public struct FountainEditor: View {
     ///   - showsElementGutter: When `true`, a left gutter labels each paragraph
     ///     with its detected element type (Scene, Character, Parenthetical, …),
     ///     making the parser's per-line classification visible while writing.
+    ///   - gutterLabelStyle: How the gutter labels each line — by name, by SF
+    ///     Symbol, or both. Ignored when `showsElementGutter` is `false`.
     public init(text: Binding<String>,
                 bridge: EditorBridge,
                 highlightsSurtitledLines: Bool = false,
-                showsElementGutter: Bool = false) {
+                showsElementGutter: Bool = false,
+                gutterLabelStyle: GutterLabelStyle = .text) {
         self._text = text
         self.bridge = bridge
         self.highlightsSurtitledLines = highlightsSurtitledLines
         self.showsElementGutter = showsElementGutter
+        self.gutterLabelStyle = gutterLabelStyle
     }
 
     public var body: some View {
@@ -45,6 +50,7 @@ public struct FountainEditor: View {
                                       fontName: fontName,
                                       highlightsSurtitledLines: highlightsSurtitledLines,
                                       showsElementGutter: showsElementGutter,
+                                      gutterLabelStyle: gutterLabelStyle,
                                       bridge: bridge)
     }
 }
