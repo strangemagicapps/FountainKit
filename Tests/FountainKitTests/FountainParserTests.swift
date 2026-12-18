@@ -146,6 +146,20 @@ struct FountainParserTests {
         ])
     }
 
+    @Test func titlePageAfterByteOrderMark() {
+        let text = "\u{FEFF}Title: Macbeth\n\nThunder."
+        let lines = FountainParser.parse(text)
+        #expect(lines.map(\.element) == [.titlePage, .empty, .action])
+        // Ranges still count the mark, so they cut the original text.
+        #expect(lines.map(\.range) == [0..<16, 16..<17, 17..<25])
+    }
+
+    @Test func byteOrderMarkDoesNotChangeTheFirstLine() {
+        #expect(elements("\u{FEFF}INT. HOUSE - DAY") == [.sceneHeading])
+        #expect(elements("\u{FEFF}# Act One") == [.section(level: 1)])
+        #expect(FountainParser.outline(from: "\u{FEFF}# Act One").map(\.title) == ["Act One"])
+    }
+
     @Test func documentWithoutTitlePageDoesNotMisclassifyFirstLine() {
         // First line is a scene heading, not a title-page key.
         let text = "INT. HOUSE - DAY"

@@ -28,4 +28,9 @@ struct StringHelpersTests {
         #expect("   ".trimmed == "")
         #expect("".trimmed == "")
     }
+
+    @Test func trimsAByteOrderMark() {
+        #expect("\u{FEFF}Title: Macbeth\n".trimmed == "Title: Macbeth")
+        #expect("\u{FEFF}".trimmed == "")
+    }
 }
