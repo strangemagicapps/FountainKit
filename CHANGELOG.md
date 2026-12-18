@@ -1,0 +1,27 @@
+# Changelog
+
+## [0.2.0](https://github.com/strangemagicapps/FountainKit/compare/0.1.1...0.2.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* recognise Fountain notes as their own element, adding FountainElement.note ([#14](https://github.com/strangemagicapps/FountainKit/issues/14))
+* remove the Defaults dependency from FountainUI; the host passes the editor font in ([#17](https://github.com/strangemagicapps/FountainKit/issues/17))
+* require macOS 27 and add an element-type gutter to the editor ([#4](https://github.com/strangemagicapps/FountainKit/issues/4))
+
+### Features
+
+* accept square brackets as parenthetical and cue markers ([#12](https://github.com/strangemagicapps/FountainKit/issues/12)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* add a spoken-line highlight mode to the editor ([#1](https://github.com/strangemagicapps/FountainKit/issues/1)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* add display cues for non-verbal surtitle items ([#2](https://github.com/strangemagicapps/FountainKit/issues/2)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* add element-gutter label styles: text, icon, or both ([#16](https://github.com/strangemagicapps/FountainKit/issues/16)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* add FountainWriter and ParsedElement, with round-trip tests ([#18](https://github.com/strangemagicapps/FountainKit/issues/18)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* group parsed lines into speeches ([#13](https://github.com/strangemagicapps/FountainKit/issues/13)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* recognise Fountain notes as their own element, adding FountainElement.note ([#14](https://github.com/strangemagicapps/FountainKit/issues/14)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* remove the Defaults dependency from FountainUI; the host passes the editor font in ([#17](https://github.com/strangemagicapps/FountainKit/issues/17)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+* require macOS 27 and add an element-type gutter to the editor ([#4](https://github.com/strangemagicapps/FountainKit/issues/4)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
+
+
+### Bug Fixes
+
+* stop FountainUI crashing when measuring the column width ([#22](https://github.com/strangemagicapps/FountainKit/issues/22)) ([e183544](https://github.com/strangemagicapps/FountainKit/commit/e18354473147ce6ac1d9f276700a7c58b2df05ad))
