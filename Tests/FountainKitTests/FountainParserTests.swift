@@ -5,7 +5,6 @@
 //  Unit tests for the Fountain line classifier.
 //
 
-import Foundation
 import Testing
 @testable import FountainKit
 
@@ -217,10 +216,7 @@ struct FountainParserTests {
     /// The source text each note's range covers, so a test can check the
     /// range as well as the text without hand-counting UTF-16 offsets.
     private func noteSources(_ line: ParsedLine, in text: String) -> [String] {
-        let ns = text as NSString
-        return line.notes.map {
-            ns.substring(with: NSRange(location: $0.range.lowerBound, length: $0.range.count))
-        }
+        line.notes.map { String(text[utf16: $0.range]) }
     }
 
     @Test func noteOnItsOwnLine() throws {

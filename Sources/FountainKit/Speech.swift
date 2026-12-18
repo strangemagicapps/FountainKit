@@ -16,7 +16,6 @@
 //  of it.
 //
 
-import Foundation
 
 /// A character cue and the lines spoken under it.
 public struct Speech: Equatable, Sendable {
@@ -66,7 +65,6 @@ public extension FountainParser {
     /// the line classification and the grouping shouldn't pay for two passes
     /// over the document on every keystroke.
     static func speeches(in parsed: [ParsedLine], text: String) -> [Speech] {
-        let ns = text as NSString
         var speeches: [Speech] = []
         var index = parsed.startIndex
 
@@ -86,7 +84,7 @@ public extension FountainParser {
             }
 
             speeches.append(Speech(cue: cue,
-                                   speaker: speakerName(inCueAt: cue.range, of: ns),
+                                   speaker: speakerName(inCueAt: cue.range, of: text),
                                    lines: lines))
         }
 
@@ -120,15 +118,10 @@ public extension FountainParser {
     /// `^` that marks dual dialogue, and extensions like `(V.O.)` or `[CONT'D]`
     /// — the same things `isCharacterCue` already ignores when deciding whether
     /// a line *is* a cue, so the two can't disagree about what the name is.
-    private static func speakerName(inCueAt range: Range<Int>, of text: NSString) -> String {
-        let nsRange = NSRange(location: range.lowerBound, length: range.count)
-        var name = text.substring(with: nsRange)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
+    private static func speakerName(inCueAt range: Range<Int>, of text: String) -> String {
+        var name = text[utf16: range].trimmed
         if name.hasPrefix("@") { name.removeFirst() }
         if name.hasSuffix("^") { name.removeLast() }
-        name = name.replacingOccurrences(of: FountainParser.extensionPattern, with: "",
-                                         options: .regularExpression)
-        return name.trimmingCharacters(in: .whitespaces)
+        return String(FountainParser.removingCueExtensions(from: name).trimmed)
     }
 }
