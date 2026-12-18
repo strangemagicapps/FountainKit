@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.1](https://github.com/strangemagicapps/FountainKit/compare/0.2.0...0.2.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* find the title page after a byte-order mark ([#34](https://github.com/strangemagicapps/FountainKit/issues/34)) ([5d205c0](https://github.com/strangemagicapps/FountainKit/commit/5d205c0f21b7317f294434da7b53332de8b91ded))
+* let the host break undo coalescing when it saves ([#36](https://github.com/strangemagicapps/FountainKit/issues/36)) ([4433180](https://github.com/strangemagicapps/FountainKit/commit/4433180747aa8a703a74539b256a2db658a3459a))
+
 ## [0.2.0](https://github.com/strangemagicapps/FountainKit/compare/0.1.1...0.2.0) (2026-12-18)
 
 
