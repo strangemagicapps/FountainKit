@@ -168,6 +168,53 @@ struct FountainParserTests {
         #expect(elements(text) == [.character, .dialogue])
     }
 
+    // MARK: - Square brackets
+
+    @Test func squareBracketLineOutsideDialogueIsACue() {
+        #expect(elements("[THUNDER]") == [.cue])
+    }
+
+    @Test func squareBracketLineInsideDialogueIsAParenthetical() {
+        let text = """
+        MARY
+        Are you there?
+        [THUNDER]
+        Hello?
+        """
+        #expect(elements(text) == [.character, .dialogue, .parenthetical, .dialogue])
+    }
+
+    @Test("A cue extension in square brackets is markup, not name",
+          arguments: ["BOB [V.O.]", "BOB [on the phone]", "BOB [CONT'D] ^"])
+    func characterWithSquareBracketExtension(cue: String) {
+        // A lowercase extension is the case that needs the shared pattern:
+        // an all-caps one like `[V.O.]` is uppercase with or without it.
+        let text = """
+        \(cue)
+        Hello.
+        """
+        #expect(elements(text) == [.character, .dialogue])
+    }
+
+    @Test func noteOutsideDialogueIsNotACue() {
+        // `[[...]]` is a Fountain note: a message to a collaborator that is
+        // never performed, so it must never be surtitled as a cue.
+        let element = elements("[[a note]]")
+        #expect(!element.contains(.cue))
+        #expect(!element.contains(.parenthetical))
+    }
+
+    @Test func noteInsideDialogueIsNotAParenthetical() {
+        let text = """
+        MARY
+        Are you there?
+        [[a note]]
+        """
+        let element = elements(text)
+        #expect(!element.contains(.cue))
+        #expect(!element.contains(.parenthetical))
+    }
+
     @Test func onlyDialogueAndLyricsAreSpokenAloud() {
         let spoken: [FountainElement] = [.dialogue, .lyric]
         let silent: [FountainElement] = [
