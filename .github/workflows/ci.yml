@@ -1,0 +1,42 @@
+# Builds the package and runs every test on macOS 27.
+#
+# The job name, "swift test", is the status check the main ruleset can
+# require. Don't add path filters: a required check whose workflow is
+# skipped stays pending and blocks the merge.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: swift test
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # The image's default Xcode is older than the one the package is
+      # developed with; pin it so CI and local builds use the same Swift.
+      - name: Select Xcode 27.3
+        run: sudo xcode-select --switch /Applications/Xcode_27.3.app
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Build
+        run: swift build --build-tests
+
+      - name: Test
+        run: swift test --skip-build
