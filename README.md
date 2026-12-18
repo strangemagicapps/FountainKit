@@ -7,13 +7,86 @@ The repository ships two library products from a single package:
 
 | Product | Description | Dependencies |
 | --- | --- | --- |
-| **FountainKit** | A self-contained Fountain parser and screenplay model (parsing, scene/section outline). No third-party dependencies. | — |
+| **FountainKit** | A self-contained Fountain parser, model and writer: line classification, elements with their text, speeches, notes, the scene/section outline, and writing elements back as Fountain. Pure Swift, with no Foundation import. | — |
 | **FountainUI** | SwiftUI building blocks for editing and rendering Fountain — a fixed-width script editor, scene/section navigator, font catalog, and script formatter. | `FountainKit` |
 
 ## Requirements
 
 - macOS 27+
 - Swift 6.4
+
+## Parsing
+
+`FountainParser.parse(_:)` classifies every line. Each `ParsedLine` has its
+element type and its range in the source, in UTF-16 offsets so it lines up
+with `NSTextStorage`:
+
+```swift
+let lines = FountainParser.parse(script)
+lines.map(\.element)   // [.sceneHeading, .empty, .character, .dialogue, …]
+```
+
+`FountainParser.elements(from:)` gives the elements with their text: each
+line's content without the markers that only set its kind (`@`, `!`, `.`,
+`>`, `~`, `#`, `=`), and with consecutive action lines joined into one
+paragraph. `FountainParser.outline(from:)` lists the scene headings and
+sections, for a navigator.
+
+### Cues and square brackets
+
+A line wholly in brackets is a parenthetical inside dialogue, and a display
+cue (`.cue`) on its own, such as a sound effect. Square brackets work the
+same as round ones, as theatre scripts often use them. A character cue's
+extension can use either kind:
+
+```fountain
+[THUNDER]
+
+HEDDA [V.O.]
+Is there tea?
+[she pauses]
+There is never any tea.
+```
+
+### Notes
+
+Fountain notes, `[[…]]`, are never performed or printed. A line holding only
+notes is a `.note`. Every line carries its notes, on their own line or inside
+another, in `ParsedLine.notes`, each with its text and range. FountainKit
+gives the text no meaning; conventions such as `[[caption: break]]` are for
+the app to read. A note must open and close on the same line.
+
+### Speeches
+
+`FountainParser.speeches(from:)` groups each character cue with the dialogue,
+parenthetical, lyric and note lines under it:
+
+```swift
+for speech in FountainParser.speeches(from: script) {
+    speech.speaker        // "HEDDA", without @, ^ or (V.O.)
+    speech.lines          // every line of the speech
+    speech.spokenLines    // just dialogue and lyrics
+}
+```
+
+A display cue such as `(THUNDER)` between speeches belongs to neither.
+
+## Writing Fountain
+
+`FountainWriter.write(_:)` turns elements back into Fountain text, for export,
+copy and paste, and test fixtures:
+
+```swift
+let elements = FountainParser.elements(from: script)
+let fountain = FountainWriter.write(elements)
+```
+
+Elements are separated by blank lines, except inside a dialogue block, the
+title page and a run of lyrics. A forcing marker (`@`, `!`, `.`, `>`) is added
+only where the text would otherwise be read as a different element. Parsing
+the written text gives the same elements, text and speeches. The writer
+doesn't reproduce a document as it was typed, so an editing app should save
+the text the user typed.
 
 ## Editor font
 
