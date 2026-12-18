@@ -1,0 +1,297 @@
+//
+//  FountainWriterTests.swift
+//  FountainKitTests
+//
+//  Elements with their text, and writing them back as Fountain: round trips
+//  over the fixtures in `Fixtures/`, and the writer's layout and forcing
+//  markers.
+//
+
+import Foundation
+import Testing
+@testable import FountainKit
+
+/// The fixture files, by name without extension.
+private let fixtures = [
+    "title-page", "square-bracket-cues", "notes", "lyrics",
+    "sections", "page-break", "forced-elements", "full-scene",
+]
+
+private func fixture(_ name: String) throws -> String {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "fountain",
+                                             subdirectory: "Fixtures"),
+                           "missing fixture \(name).fountain")
+    return try String(contentsOf: url, encoding: .utf8)
+}
+
+/// An element's kind and text, for comparing. Ranges change with the
+/// layout, and notes follow from the text.
+private struct KindAndText: Equatable, CustomStringConvertible {
+    let kind: FountainElement
+    let text: String
+    var description: String { "\(kind): \(text.debugDescription)" }
+}
+
+private func kindsAndTexts(_ elements: [ParsedElement]) -> [KindAndText] {
+    elements.map { KindAndText(kind: $0.kind, text: $0.text) }
+}
+
+/// Each speech as its speaker and the text of its lines, for comparing.
+private func speechContents(_ text: String) -> [[String]] {
+    FountainParser.speeches(from: text).map { speech in
+        [speech.speaker] + speech.lines.map { String(text[utf16: $0.range].trimmed) }
+    }
+}
+
+struct FountainWriterRoundTripTests {
+
+    @Test("Parse, write, parse keeps every element's kind and text", arguments: fixtures)
+    func roundTrip(name: String) throws {
+        let original = FountainParser.elements(from: try fixture(name))
+        let written = FountainWriter.write(original)
+        let reparsed = FountainParser.elements(from: written)
+        #expect(kindsAndTexts(reparsed) == kindsAndTexts(original))
+        #expect(reparsed.map(\.isInDialogue) == original.map(\.isInDialogue))
+        #expect(speechContents(written) == speechContents(try fixture(name)),
+                "every line stays in the speech it was in")
+    }
+
+    @Test("Writing is stable: written text writes back unchanged", arguments: fixtures)
+    func writingIsStable(name: String) throws {
+        let once = FountainWriter.write(FountainParser.elements(from: try fixture(name)))
+        let twice = FountainWriter.write(FountainParser.elements(from: once))
+        #expect(twice == once)
+    }
+
+    @Test("Each fixture contains the elements it is named for")
+    func fixturesCoverTheirElements() throws {
+        func kinds(_ name: String) throws -> [FountainElement] {
+            FountainParser.elements(from: try fixture(name)).map(\.kind)
+        }
+        #expect(try kinds("title-page").contains(.titlePage))
+        #expect(try kinds("square-bracket-cues").contains(.cue))
+        #expect(try kinds("square-bracket-cues").contains(.parenthetical))
+        #expect(try kinds("notes").contains(.note))
+        #expect(try kinds("lyrics").contains(.lyric))
+        #expect(try kinds("sections").contains(.section(level: 3)))
+        #expect(try kinds("sections").contains(.synopsis))
+        #expect(try kinds("page-break").contains(.pageBreak))
+        #expect(try kinds("page-break").contains(.centered))
+        #expect(try kinds("forced-elements").contains(.transition))
+    }
+}
+
+struct ParsedElementTests {
+
+    private func elements(_ text: String) -> [KindAndText] {
+        kindsAndTexts(FountainParser.elements(from: text))
+    }
+
+    @Test func kindMarkersAreRemoved() {
+        let text = """
+        .THE STUDY
+
+        @McAvoy
+        Hello.
+
+        !SHOUTING
+        more
+
+        > Burn to white.
+
+        ~La la la
+
+        ## Scene One
+
+        = A synopsis.
+
+        > THE END <
+        """
+        #expect(elements(text) == [
+            KindAndText(kind: .sceneHeading, text: "THE STUDY"),
+            KindAndText(kind: .character, text: "McAvoy"),
+            KindAndText(kind: .dialogue, text: "Hello."),
+            KindAndText(kind: .action, text: "SHOUTING\nmore"),
+            KindAndText(kind: .transition, text: "Burn to white."),
+            KindAndText(kind: .lyric, text: "La la la"),
+            KindAndText(kind: .section(level: 2), text: "Scene One"),
+            KindAndText(kind: .synopsis, text: "A synopsis."),
+            KindAndText(kind: .centered, text: "THE END"),
+        ])
+    }
+
+    @Test func everythingElseIsKeptAsWritten() {
+        let text = """
+        BOB (V.O.) ^
+        (quietly)
+        It's *very* late. [[caption: break]]
+        [[a note]]
+        """
+        #expect(elements(text).map(\.text) == [
+            "BOB (V.O.) ^", "(quietly)", "It's *very* late. [[caption: break]]", "[[a note]]",
+        ])
+    }
+
+    @Test func actionLinesWithoutABlankAreOneParagraph() {
+        let text = "A kettle boils.\nSteam fills the room.\n\nThe window fogs.\n"
+        let parsed = FountainParser.elements(from: text)
+        #expect(kindsAndTexts(parsed) == [
+            KindAndText(kind: .action, text: "A kettle boils.\nSteam fills the room."),
+            KindAndText(kind: .action, text: "The window fogs."),
+        ])
+        #expect(text[utf16: parsed[0].range] == "A kettle boils.\nSteam fills the room.\n",
+                "the range spans every line of the paragraph")
+    }
+
+    @Test func notesCarryThrough() {
+        let parsed = FountainParser.elements(from: "She pours. [[louder]]\nThen sits. [[slower]]")
+        #expect(parsed.count == 1)
+        #expect(parsed[0].notes.map(\.text) == ["louder", "slower"])
+    }
+
+    @Test func isInDialogueMatchesTheSpeeches() {
+        let text = """
+        HEDDA
+        ~I shall burn it
+        [[caption: break]]
+
+        ~Burn it all
+
+        [[a note after the speech]]
+        """
+        #expect(FountainParser.elements(from: text).map(\.isInDialogue)
+                == [false, true, true, false, false])
+    }
+
+    @Test func pageBreakHasNoText() {
+        #expect(elements("===") == [KindAndText(kind: .pageBreak, text: "")])
+    }
+}
+
+struct FountainWriterTests {
+
+    @Test func dialogueBlocksAreOnConsecutiveLinesAndElementsAreSpaced() {
+        let elements = [
+            ParsedElement(kind: .sceneHeading, text: "INT. KITCHEN - DAY"),
+            ParsedElement(kind: .action, text: "A kettle boils."),
+            ParsedElement(kind: .character, text: "MARY"),
+            ParsedElement(kind: .parenthetical, text: "(whispering)"),
+            ParsedElement(kind: .dialogue, text: "Are you there?"),
+            ParsedElement(kind: .note, text: "[[caption: break]]"),
+            ParsedElement(kind: .dialogue, text: "Hello?"),
+            ParsedElement(kind: .transition, text: "CUT TO:"),
+        ]
+        #expect(FountainWriter.write(elements) == """
+        INT. KITCHEN - DAY
+
+        A kettle boils.
+
+        MARY
+        (whispering)
+        Are you there?
+        [[caption: break]]
+        Hello?
+
+        CUT TO:
+
+        """)
+    }
+
+    @Test func markersAreAddedOnlyWhereNeeded() {
+        let elements = [
+            ParsedElement(kind: .sceneHeading, text: "THE STUDY"),        // needs `.`
+            ParsedElement(kind: .sceneHeading, text: "INT. HALL - DAY"),  // doesn't
+            ParsedElement(kind: .character, text: "McAvoy"),              // needs `@`
+            ParsedElement(kind: .dialogue, text: "Hello."),
+            ParsedElement(kind: .character, text: "HEDDA"),               // doesn't
+            ParsedElement(kind: .dialogue, text: "Hello."),
+            ParsedElement(kind: .action, text: "THE PORTRAIT\nwatches."), // needs `!`
+            ParsedElement(kind: .action, text: "Rain."),                  // doesn't
+            ParsedElement(kind: .transition, text: "Burn to white."),     // needs `>`
+            ParsedElement(kind: .transition, text: "CUT TO:"),            // doesn't
+        ]
+        #expect(FountainWriter.write(elements) == """
+        .THE STUDY
+
+        INT. HALL - DAY
+
+        @McAvoy
+        Hello.
+
+        HEDDA
+        Hello.
+
+        !THE PORTRAIT
+        !watches.
+
+        Rain.
+
+        > Burn to white.
+
+        CUT TO:
+
+        """)
+    }
+
+    @Test func aCueWithNothingUnderItIsForced() {
+        // A plain uppercase line followed by a blank line is action, so a cue
+        // with no dialogue yet needs its `@` to stay a cue.
+        let written = FountainWriter.write([ParsedElement(kind: .character, text: "HEDDA")])
+        #expect(written == "@HEDDA\n")
+        #expect(FountainParser.elements(from: written).map(\.kind) == [.character])
+    }
+
+    @Test func titlePageAndLyricsStayOnConsecutiveLines() {
+        let elements = [
+            ParsedElement(kind: .titlePage, text: "Title: Hedda Gabler"),
+            ParsedElement(kind: .titlePage, text: "Author: Henrik Ibsen"),
+            ParsedElement(kind: .lyric, text: "Burn it"),
+            ParsedElement(kind: .lyric, text: "Burn it all"),
+        ]
+        #expect(FountainWriter.write(elements) == """
+        Title: Hedda Gabler
+        Author: Henrik Ibsen
+
+        ~Burn it
+        ~Burn it all
+
+        """)
+    }
+
+    @Test("A lyric or note outside a speech stays outside it")
+    func lyricsAndNotesOutsideASpeech() {
+        let elements = [
+            ParsedElement(kind: .character, text: "HEDDA"),
+            ParsedElement(kind: .lyric, text: "I shall burn it", isInDialogue: true),
+            ParsedElement(kind: .lyric, text: "Burn it all", isInDialogue: false),
+            ParsedElement(kind: .note, text: "[[after the song]]", isInDialogue: false),
+        ]
+        let written = FountainWriter.write(elements)
+        #expect(written == "HEDDA\n~I shall burn it\n\n~Burn it all\n\n[[after the song]]\n")
+        #expect(FountainParser.speeches(from: written).map(\.lines.count) == [1])
+    }
+
+    @Test func withoutTheFlagAnElementAfterASpeechJoinsIt() {
+        let elements = [
+            ParsedElement(kind: .character, text: "HEDDA"),
+            ParsedElement(kind: .dialogue, text: "Is there tea?"),
+            ParsedElement(kind: .note, text: "[[caption: break]]"),
+        ]
+        #expect(FountainWriter.write(elements) == "HEDDA\nIs there tea?\n[[caption: break]]\n")
+    }
+
+    @Test func nothingWritesNothing() {
+        #expect(FountainWriter.write([]) == "")
+        #expect(FountainWriter.write([ParsedElement(kind: .empty, text: "")]) == "")
+    }
+
+    @Test func dialogueThatCannotBeForcedIsWrittenAsGiven() {
+        // Fountain has no way to force dialogue, so a line that would read as
+        // something else is written as it is rather than changed.
+        let elements = [
+            ParsedElement(kind: .character, text: "HEDDA"),
+            ParsedElement(kind: .dialogue, text: "!Never."),
+        ]
+        #expect(FountainWriter.write(elements) == "HEDDA\n!Never.\n")
+    }
+}

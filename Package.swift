@@ -12,7 +12,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "FountainKit"),
-        .testTarget(name: "FountainKitTests", dependencies: ["FountainKit"]),
+        .testTarget(name: "FountainKitTests", dependencies: ["FountainKit"],
+                    resources: [.copy("Fixtures")]),
         .target(name: "FountainUI", dependencies: ["FountainKit"]),
         .testTarget(name: "FountainUITests", dependencies: ["FountainUI"]),
     ]
