@@ -27,8 +27,9 @@ public enum FountainElement: Equatable, Sendable {
     case character
     case dialogue
     case parenthetical
-    /// A standalone `(...)` display item outside dialogue — a sound effect or
-    /// stage cue (e.g. `(THUNDER)`) that is surtitled but never spoken.
+    /// A standalone `(...)` or `[...]` display item outside dialogue — a sound
+    /// effect or stage cue (e.g. `(THUNDER)` or `[THUNDER]`) that is surtitled
+    /// but never spoken. A Fountain note, `[[...]]`, is never a cue.
     case cue
     case transition
     case centered
@@ -393,21 +394,39 @@ public enum FountainParser {
         return isAllUppercase(trimmed)
     }
 
+    /// A line wholly wrapped in `(...)` or `[...]`.
+    ///
+    /// Square brackets are accepted alongside round ones because theatre
+    /// scripts use them for the same job — a beat inside a speech, a stage or
+    /// sound cue on its own. Fountain itself only defines the round form, so
+    /// this is a deliberate widening rather than an implementation of the spec.
+    ///
+    /// `[[...]]` is excluded: double brackets are Fountain's *note* syntax, a
+    /// message to a collaborator that is never performed and never printed.
+    /// Reading one as a cue would put the writer's private note on screen.
     private static func isParenthetical(_ trimmed: String) -> Bool {
-        trimmed.hasPrefix("(") && trimmed.hasSuffix(")")
+        if trimmed.hasPrefix("(") && trimmed.hasSuffix(")") { return true }
+        guard trimmed.hasPrefix("[") && trimmed.hasSuffix("]") else { return false }
+        return !isNote(trimmed)
+    }
+
+    /// A Fountain note: `[[...]]`.
+    private static func isNote(_ trimmed: String) -> Bool {
+        trimmed.hasPrefix("[[") && trimmed.hasSuffix("]]") && trimmed.count >= 4
     }
 
     /// A character cue is an UPPERCASE line preceded by a blank line and
-    /// followed by a non-blank line (the dialogue). Parenthetical extensions
-    /// like `(V.O.)` and the dual-dialogue caret `^` are ignored for the
-    /// uppercase test.
+    /// followed by a non-blank line (the dialogue). Extensions in either
+    /// bracket, like `(V.O.)` or `[CONT'D]`, and the dual-dialogue caret `^`
+    /// are ignored for the uppercase test.
     private static func isCharacterCue(_ trimmed: String, prevEmpty: Bool, nextEmpty: Bool) -> Bool {
         guard prevEmpty, !nextEmpty else { return false }
 
         var core = trimmed
         if core.hasSuffix("^") { core.removeLast() }
-        // Drop parenthetical extensions, e.g. "BOB (on the phone)".
-        core = core.replacingOccurrences(of: "\\(.*?\\)", with: "",
+        // Drop extensions in either bracket, e.g. "BOB (on the phone)" or
+        // "BOB [V.O.]".
+        core = core.replacingOccurrences(of: extensionPattern, with: "",
                                          options: .regularExpression)
         core = core.trimmingCharacters(in: .whitespaces)
 
@@ -416,6 +435,11 @@ public enum FountainParser {
     }
 
     // MARK: - Helpers
+
+    /// A cue extension in either bracket — `(V.O.)`, `[CONT'D]`. Shared so
+    /// that anything reading the speaker's name off a cue strips exactly what
+    /// ``isCharacterCue`` ignores when deciding whether a line *is* a cue.
+    static let extensionPattern = "[\\(\\[].*?[\\)\\]]"
 
     /// True if the string contains at least one cased letter and no lowercase
     /// letters.
