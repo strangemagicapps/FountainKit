@@ -6,8 +6,6 @@
 //  `FountainParser.elements(from:)`.
 //
 
-import Foundation
-
 /// Writes ``ParsedElement`` values as Fountain text.
 ///
 /// The writer is for export, copy and paste, and test fixtures. It does not
@@ -130,7 +128,8 @@ public enum FountainWriter {
         case .transition:
             return [forced ? "> " + text : text]
         case .action:
-            let lines = text.components(separatedBy: "\n")
+            let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+                .map(String.init)
             return forced ? lines.map { "!" + $0 } : lines
         case .lyric:
             return ["~" + text]

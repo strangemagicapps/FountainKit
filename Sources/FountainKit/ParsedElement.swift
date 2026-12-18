@@ -11,8 +11,6 @@
 //  as content, including ``FountainWriter``.
 //
 
-import Foundation
-
 /// One Fountain element and its text.
 ///
 /// The text is as written, without the markers that only say what kind of
@@ -79,7 +77,6 @@ public extension FountainParser {
     /// Takes the parse rather than redoing it, for callers that also want the
     /// per-line classification.
     static func elements(in parsed: [ParsedLine], text: String) -> [ParsedElement] {
-        let ns = text as NSString
         var elements: [ParsedElement] = []
         var previousWasAction = false
         // Whether the next line can continue a speech: true after a cue and
@@ -92,9 +89,7 @@ public extension FountainParser {
             inSpeech = line.element == .character || isInDialogue
             guard line.element != .empty else { continue }
 
-            let content = ns.substring(with: NSRange(location: line.range.lowerBound,
-                                                     length: line.range.count))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let content = text[utf16: line.range].trimmed
             let lineText = removingKindMarker(from: content, kind: line.element)
 
             // Action lines with no blank between them are one paragraph.
@@ -114,9 +109,9 @@ public extension FountainParser {
     }
 
     /// `trimmed` without the marker that says it is a `kind` element.
-    private static func removingKindMarker(from trimmed: String,
+    private static func removingKindMarker(from trimmed: Substring,
                                            kind: FountainElement) -> String {
-        var text = Substring(trimmed)
+        var text = trimmed
         switch kind {
         case .sceneHeading:
             if text.hasPrefix("."), !text.hasPrefix("..") { text.removeFirst() }
@@ -140,6 +135,6 @@ public extension FountainParser {
         case .empty, .titlePage, .dialogue, .parenthetical, .cue, .note:
             break
         }
-        return text.trimmingCharacters(in: .whitespaces)
+        return String(text.trimmed)
     }
 }

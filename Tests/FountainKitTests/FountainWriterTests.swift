@@ -38,12 +38,8 @@ private func kindsAndTexts(_ elements: [ParsedElement]) -> [KindAndText] {
 
 /// Each speech as its speaker and the text of its lines, for comparing.
 private func speechContents(_ text: String) -> [[String]] {
-    let ns = text as NSString
-    return FountainParser.speeches(from: text).map { speech in
-        [speech.speaker] + speech.lines.map {
-            ns.substring(with: NSRange(location: $0.range.lowerBound, length: $0.range.count))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-        }
+    FountainParser.speeches(from: text).map { speech in
+        [speech.speaker] + speech.lines.map { String(text[utf16: $0.range].trimmed) }
     }
 }
 
@@ -143,10 +139,7 @@ struct ParsedElementTests {
             KindAndText(kind: .action, text: "A kettle boils.\nSteam fills the room."),
             KindAndText(kind: .action, text: "The window fogs."),
         ])
-        let ns = text as NSString
-        #expect(ns.substring(with: NSRange(location: parsed[0].range.lowerBound,
-                                           length: parsed[0].range.count))
-                == "A kettle boils.\nSteam fills the room.\n",
+        #expect(text[utf16: parsed[0].range] == "A kettle boils.\nSteam fills the room.\n",
                 "the range spans every line of the paragraph")
     }
 
