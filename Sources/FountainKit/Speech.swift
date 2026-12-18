@@ -29,8 +29,8 @@ public struct Speech: Equatable, Sendable {
     /// extension.
     public let speaker: String
 
-    /// The dialogue, parenthetical and lyric lines under the cue, in document
-    /// order. Empty for a cue that has nothing under it yet.
+    /// The dialogue, parenthetical, lyric and note lines under the cue, in
+    /// document order. Empty for a cue that has nothing under it yet.
     public let lines: [ParsedLine]
 
     /// UTF-16 offsets spanning the cue through the end of the last line,
@@ -40,7 +40,8 @@ public struct Speech: Equatable, Sendable {
     }
 
     /// Just the lines an audience hears: dialogue and sung lyric, without the
-    /// parentheticals that are performance notes rather than speech.
+    /// parentheticals that are performance notes rather than speech, or the
+    /// Fountain notes that are never performed at all.
     public var spokenLines: [ParsedLine] {
         lines.filter(\.element.isSpokenAloud)
     }
@@ -95,7 +96,9 @@ public extension FountainParser {
     /// Whether a line continues the speech opened by a cue.
     ///
     /// Lyric is in alongside dialogue: a sung line is speech the audience hears
-    /// and is surtitled, so leaving it out would give a song no speaker.
+    /// and is surtitled, so leaving it out would give a song no speaker. A note
+    /// line stays in too, so a note written between two lines keeps its place
+    /// in the speech it annotates.
     /// Everything else — a blank line, an action line, the next cue — ends the
     /// speech, which is the parser's own rule for leaving a dialogue block.
     ///
@@ -106,7 +109,7 @@ public extension FountainParser {
     /// it into the speech before or after.
     private static func belongsToSpeech(_ element: FountainElement) -> Bool {
         switch element {
-        case .dialogue, .parenthetical, .lyric: true
+        case .dialogue, .parenthetical, .lyric, .note: true
         default: false
         }
     }

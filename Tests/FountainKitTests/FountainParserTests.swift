@@ -5,6 +5,7 @@
 //  Unit tests for the Fountain line classifier.
 //
 
+import Foundation
 import Testing
 @testable import FountainKit
 
@@ -199,9 +200,7 @@ struct FountainParserTests {
     @Test func noteOutsideDialogueIsNotACue() {
         // `[[...]]` is a Fountain note: a message to a collaborator that is
         // never performed, so it must never be surtitled as a cue.
-        let element = elements("[[a note]]")
-        #expect(!element.contains(.cue))
-        #expect(!element.contains(.parenthetical))
+        #expect(elements("[[a note]]") == [.note])
     }
 
     @Test func noteInsideDialogueIsNotAParenthetical() {
@@ -210,9 +209,104 @@ struct FountainParserTests {
         Are you there?
         [[a note]]
         """
-        let element = elements(text)
-        #expect(!element.contains(.cue))
-        #expect(!element.contains(.parenthetical))
+        #expect(elements(text) == [.character, .dialogue, .note])
+    }
+
+    // MARK: - Notes
+
+    /// The source text each note's range covers, so a test can check the
+    /// range as well as the text without hand-counting UTF-16 offsets.
+    private func noteSources(_ line: ParsedLine, in text: String) -> [String] {
+        let ns = text as NSString
+        return line.notes.map {
+            ns.substring(with: NSRange(location: $0.range.lowerBound, length: $0.range.count))
+        }
+    }
+
+    @Test func noteOnItsOwnLine() throws {
+        let text = "[[ check this with the director ]]\n"
+        let line = try #require(FountainParser.parse(text).first)
+        #expect(line.element == .note)
+        #expect(line.notes.map(\.text) == ["check this with the director"],
+                "the text is trimmed inside the brackets")
+        #expect(noteSources(line, in: text) == ["[[ check this with the director ]]"])
+    }
+
+    @Test func noteBetweenDialogueLinesKeepsTheDialogueBlock() {
+        // A note does not end a dialogue block the way a blank line does, so
+        // the line after it is still dialogue.
+        let text = """
+        MARY
+        Are you there?
+        [[caption: break]]
+        Hello?
+        """
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.character, .dialogue, .note, .dialogue])
+        #expect(parsed[2].notes.map(\.text) == ["caption: break"])
+    }
+
+    @Test func inlineNoteLeavesTheLineItsElement() {
+        let text = """
+        MARY
+        Hello. [[caption: "Hi."]]
+        """
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.character, .dialogue])
+        #expect(parsed[0].notes.isEmpty)
+        #expect(parsed[1].notes.map(\.text) == [#"caption: "Hi.""#])
+        #expect(noteSources(parsed[1], in: text) == [#"[[caption: "Hi."]]"#])
+    }
+
+    @Test func severalNotesOnOneLine() throws {
+        let text = "[[one]] [[two]]"
+        let line = try #require(FountainParser.parse(text).first)
+        #expect(line.element == .note)
+        #expect(line.notes.map(\.text) == ["one", "two"])
+    }
+
+    @Test("An inline note never changes how its line is classified",
+          arguments: [
+            ("INT. HOUSE - DAY [[which house?]]", FountainElement.sceneHeading),
+            ("[[todo]] (THUNDER)", .cue),
+            ("A kettle boils. [[louder]]", .action),
+          ])
+    func inlineNoteIsInvisibleToClassification(line: String, expected: FountainElement) {
+        #expect(elements(line) == [expected])
+    }
+
+    @Test func characterCueWithLowercaseInlineNote() {
+        // Without notes stripped first, the lowercase note text would make the
+        // cue fail the all-uppercase test.
+        let text = """
+        HEDDA [[check the spelling]]
+        Is there tea?
+        """
+        #expect(elements(text) == [.character, .dialogue])
+    }
+
+    @Test func noteRangeCountsUTF16() throws {
+        // An emoji is two UTF-16 units; the range must still land on the note.
+        let text = "🫖 Tea. [[hot]]"
+        let line = try #require(FountainParser.parse(text).first)
+        #expect(noteSources(line, in: text) == ["[[hot]]"])
+    }
+
+    @Test func unclosedNoteIsOrdinaryText() throws {
+        // While a note is being typed, its line reads as whatever it was, and
+        // it carries no note.
+        let line = try #require(FountainParser.parse("A kettle [[boils").first)
+        #expect(line.element == .action)
+        #expect(line.notes.isEmpty)
+    }
+
+    @Test func notesDoNotSpanLines() {
+        // Multi-line notes are not supported yet: a note must open and close
+        // on the same line.
+        let text = "[[first part\nsecond part]]"
+        let parsed = FountainParser.parse(text)
+        #expect(!parsed.map(\.element).contains(.note))
+        #expect(parsed.allSatisfy { $0.notes.isEmpty })
     }
 
     @Test func onlyDialogueAndLyricsAreSpokenAloud() {
@@ -220,7 +314,7 @@ struct FountainParserTests {
         let silent: [FountainElement] = [
             .empty, .titlePage, .sceneHeading, .action, .character,
             .parenthetical, .cue, .transition, .centered, .section(level: 1),
-            .synopsis, .pageBreak,
+            .synopsis, .pageBreak, .note,
         ]
         let allSpoken = spoken.allSatisfy { $0.isSpokenAloud }
         let noneSilent = silent.contains { $0.isSpokenAloud }
@@ -234,7 +328,7 @@ struct FountainParserTests {
         let notSurtitled: [FountainElement] = [
             .empty, .titlePage, .sceneHeading, .action, .character,
             .parenthetical, .transition, .centered, .section(level: 1),
-            .synopsis, .pageBreak,
+            .synopsis, .pageBreak, .note,
         ]
         #expect(surtitled.allSatisfy { $0.isSurtitled })
         #expect(notSurtitled.contains { $0.isSurtitled } == false)
@@ -245,6 +339,7 @@ struct FountainParserTests {
 
         let labelled: [(FountainElement, String)] = [
             (.titlePage, "Title"),
+            (.note, "Note"),
             (.sceneHeading, "Scene"),
             (.action, "Action"),
             (.character, "Character"),

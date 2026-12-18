@@ -146,6 +146,37 @@ struct ScriptFormatterTests {
         #expect(foregroundAlpha(attr, at: action) == 0.3)
     }
 
+    /// The foreground colour at `idx`.
+    private func foreground(_ attr: AttributedString,
+                            at idx: AttributedString.Index) -> NSColor? {
+        attributes(attr, at: idx)?.appKit.foregroundColor
+    }
+
+    @Test func noteLineIsMuted() {
+        let text = "A kettle boils.\n\n[[check this]]\n"
+        let (attr, _) = formatted(text)
+        #expect(foreground(attr, at: index(of: "[[check this]]", in: text, attr))
+                == .secondaryLabelColor)
+        #expect(foreground(attr, at: index(of: "A kettle", in: text, attr)) == .textColor)
+    }
+
+    @Test func inlineNoteIsMutedButItsLineIsNot() {
+        let text = "MARY\nHello. [[caption: break]]\n"
+        let (attr, _) = formatted(text)
+        #expect(foreground(attr, at: index(of: "[[caption", in: text, attr))
+                == .secondaryLabelColor)
+        #expect(foreground(attr, at: index(of: "Hello.", in: text, attr)) == .textColor)
+    }
+
+    @Test func highlightingDimsNotesInsideSurtitledLines() {
+        // A note is never surtitled, even when the line it sits on is.
+        let text = "MARY\nHello. [[caption: break]]\n\n[[a note line]]\n"
+        let (attr, _) = formatted(text, highlightingSurtitled: true)
+        #expect(foregroundAlpha(attr, at: index(of: "Hello.", in: text, attr)) == 1.0)
+        #expect(foregroundAlpha(attr, at: index(of: "[[caption", in: text, attr)) == 0.3)
+        #expect(foregroundAlpha(attr, at: index(of: "[[a note line", in: text, attr)) == 0.3)
+    }
+
     @Test func nothingDimsWhenHighlightDisabled() {
         let text = "INT. HOUSE - DAY\n\nA kettle boils.\n"
         let (attr, _) = formatted(text)
