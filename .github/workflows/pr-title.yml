@@ -3,8 +3,13 @@
 # Conventional Commit: https://www.conventionalcommits.org
 name: PR Title
 
+#
+# It runs on `pull_request`, not `pull_request_target`: it only reads the
+# title from the event, so it needs neither the base repository's token nor
+# its secrets, and GitHub blocks `pull_request_target` on public repositories
+# by default.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
