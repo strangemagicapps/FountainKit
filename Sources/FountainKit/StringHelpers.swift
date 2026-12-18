@@ -27,10 +27,16 @@ extension String {
 extension StringProtocol {
 
     /// This text without leading or trailing whitespace, line breaks
-    /// included.
+    /// included, or byte-order marks.
+    ///
+    /// A byte-order mark (U+FEFF) is not whitespace, but some editors put one
+    /// at the start of a file. Trimming it here means the first line of such
+    /// a file is classified as though the mark were not there, while ranges
+    /// still count it, so they stay offsets into the original text.
     var trimmed: SubSequence {
-        let start = firstIndex { !$0.isWhitespace } ?? endIndex
-        let end = lastIndex { !$0.isWhitespace }.map(index(after:)) ?? start
+        let isTrimmed: (Character) -> Bool = { $0.isWhitespace || $0 == "\u{FEFF}" }
+        let start = firstIndex { !isTrimmed($0) } ?? endIndex
+        let end = lastIndex { !isTrimmed($0) }.map(index(after:)) ?? start
         return self[start..<end]
     }
 }
