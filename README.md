@@ -56,9 +56,11 @@ FountainEditor(text: $text,
 
 Add the package to your `Package.swift`:
 
+<!-- x-release-please-start-version -->
 ```swift
-.package(url: "https://github.com/strangemagicapps/FountainKit", from: "0.1.0"),
+.package(url: "https://github.com/strangemagicapps/FountainKit", from: "0.1.1"),
 ```
+<!-- x-release-please-end -->
 
 Then depend on whichever product you need:
 
@@ -69,6 +71,28 @@ Then depend on whichever product you need:
 
 In Xcode, add the package via **File ▸ Add Package Dependencies…** using the same
 URL and select the products you want.
+
+## Contributing
+
+Pull requests are squash-merged, and the PR title becomes the commit message
+on `main`. [release-please](https://github.com/googleapis/release-please)
+reads those messages to choose the next version and write `CHANGELOG.md`, so
+every PR title must be a [Conventional Commit](https://www.conventionalcommits.org):
+
+- `feat: …` for new features (a minor release)
+- `fix: …` for bug fixes (a patch release)
+- `feat!: …`, or a `BREAKING CHANGE:` footer in the PR description, for
+  changes that break existing code. Before 1.0 these bump the minor version.
+- `docs:`, `test:`, `refactor:`, `ci:` and `chore:` for changes that need no
+  release note.
+
+A check on each PR enforces the title. A PR that makes several changes can
+list them in its description between `BEGIN_COMMIT_OVERRIDE` and
+`END_COMMIT_OVERRIDE`, one Conventional Commit per line. release-please uses
+that list in place of the title.
+
+Releases are cut by merging the release PR that release-please keeps open.
+That tags the version (as `X.Y.Z`, with no `v`) and publishes a GitHub release.
 
 ## License
 
