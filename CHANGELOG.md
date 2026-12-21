@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/strangemagicapps/FountainKit/compare/0.2.1...0.3.0) (2026-12-21)
+
+
+### Features
+
+* let the host put marks in the editor's margin ([#37](https://github.com/strangemagicapps/FountainKit/issues/37)) ([e5815ff](https://github.com/strangemagicapps/FountainKit/commit/e5815ff4379f0026c85df657f9058507ed7e1a91))
+
 ## [0.2.1](https://github.com/strangemagicapps/FountainKit/compare/0.2.0...0.2.1) (2026-12-18)
 
 
