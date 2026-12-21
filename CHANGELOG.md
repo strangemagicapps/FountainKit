@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/strangemagicapps/FountainKit/compare/0.3.1...0.3.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* let an accessibility hit test find a margin mark's button ([#41](https://github.com/strangemagicapps/FountainKit/issues/41)) ([e36f0dc](https://github.com/strangemagicapps/FountainKit/commit/e36f0dc4d69ad0dce7989990686a2f67f931f995))
+
 ## [0.3.1](https://github.com/strangemagicapps/FountainKit/compare/0.3.0...0.3.1) (2026-12-21)
 
 
