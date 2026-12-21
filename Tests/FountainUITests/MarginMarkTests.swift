@@ -164,4 +164,20 @@ struct MarginMarkTests {
 
         #expect(button.accessibilityFrame() == expected)
     }
+
+    @Test func anAccessibilityHitTestOnAMarkFindsItsButton() throws {
+        let (window, textView) = try editor(text: "FIRST WITCH\nWhen?\n\nSECOND WITCH\nSoon.\n", marks: [mark("1", at: 13)])
+        defer { window.close() }
+        let overlay = try #require(textView.subviews.compactMap { $0 as? MarginMarkOverlayView }.first)
+        let button = try #require(overlay.accessibilityElements.first)
+        let frame = button.accessibilityFrame()
+
+        // Ask the window, as VoiceOver and XCUI do. The window goes down the
+        // views, and the overlay is the view on top of a mark.
+        let onMark = window.accessibilityHitTest(NSPoint(x: frame.midX, y: frame.midY))
+        let inText = window.accessibilityHitTest(NSPoint(x: frame.midX + 200, y: frame.midY))
+
+        #expect((onMark as AnyObject?) === button)
+        #expect(!(inText is MarginMarkOverlayView.MarkElement))
+    }
 }
