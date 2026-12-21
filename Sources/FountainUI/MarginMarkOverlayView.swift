@@ -169,24 +169,38 @@ final class MarginMarkOverlayView: NSView {
 
     /// One mark, as a button that VoiceOver and UI tests can find.
     ///
-    /// Its frame is in the text view's coordinates, so AppKit moves it when
-    /// the text scrolls. The overlay makes new elements each time the marks
-    /// change. VoiceOver can keep an old element, so a press finds its mark
-    /// by its placement, not by its index, and does nothing if the mark is
-    /// gone.
+    /// The overlay makes new elements each time the marks change. VoiceOver
+    /// can keep an old element, so the element finds its mark by its
+    /// placement, not by its index. If the mark is gone, a press does
+    /// nothing and the frame is empty.
+    ///
+    /// The frame is calculated from the overlay each time AppKit asks for
+    /// it, so it follows scrolling. Do not use a frame in parent space here:
+    /// AppKit reads it as unflipped, and the text view is flipped, so the
+    /// button was upside down from its mark.
     final class MarkElement: NSAccessibilityElement {
         private let press: @MainActor @Sendable () -> Bool
+        private let frame: @MainActor @Sendable () -> NSRect
 
         @MainActor
         init(overlay: MarginMarkOverlayView, index: Int) {
             let placement = overlay.placements[index]
             press = { [weak overlay] in overlay?.showPopover(for: placement) ?? false }
+            frame = { [weak overlay] in
+                guard let overlay, let index = overlay.placements.firstIndex(of: placement) else { return .zero }
+                return NSAccessibility.screenRect(fromView: overlay, rect: overlay.rect(at: index))
+            }
             super.init()
             setAccessibilityRole(.button)
             setAccessibilityIdentifier("fountainEditor.marginMark")
-            setAccessibilityLabel(overlay.placements[index].message)
+            setAccessibilityLabel(placement.message)
             setAccessibilityParent(overlay.superview)
-            setAccessibilityFrameInParentSpace(overlay.convert(overlay.rect(at: index), to: overlay.superview))
+        }
+
+        /// AppKit asks for accessibility on the main thread.
+        override func accessibilityFrame() -> NSRect {
+            let frame = frame
+            return MainActor.assumeIsolated { frame() }
         }
 
         /// AppKit asks for accessibility on the main thread.

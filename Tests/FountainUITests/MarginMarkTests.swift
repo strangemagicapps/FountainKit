@@ -152,4 +152,16 @@ struct MarginMarkTests {
         #expect(overlay.accessibilityElements.first?.accessibilityPerformPress() == true)
         #expect(overlay.popover != nil)
     }
+
+    @Test func anAccessibilityButtonIsWhereItsMarkIsOnScreen() throws {
+        // The text view is flipped. The button must still cover the mark.
+        let (window, textView) = try editor(text: "FIRST WITCH\nWhen?\n\nSECOND WITCH\nSoon.\n", marks: [mark("1", at: 13)])
+        defer { window.close() }
+        let overlay = try #require(textView.subviews.compactMap { $0 as? MarginMarkOverlayView }.first)
+        let button = try #require(overlay.accessibilityElements.first)
+
+        let expected = NSAccessibility.screenRect(fromView: overlay, rect: overlay.rect(at: 0))
+
+        #expect(button.accessibilityFrame() == expected)
+    }
 }
