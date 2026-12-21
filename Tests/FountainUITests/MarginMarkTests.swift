@@ -99,4 +99,57 @@ struct MarginMarkTests {
         #expect(overlay.hitTest(onMark) === overlay)
         #expect(overlay.hitTest(inText) == nil)
     }
+
+    // MARK: - The overlay alone
+
+    private func placement(_ message: String, midY: CGFloat) -> MarginMarkOverlayView.Placement {
+        .init(severity: .warning, message: message, midY: midY)
+    }
+
+    /// An overlay in a window, so that it can show popovers.
+    private func overlay(_ placements: [MarginMarkOverlayView.Placement]) -> (NSWindow, MarginMarkOverlayView) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let overlay = MarginMarkOverlayView(frame: NSRect(x: 0, y: 0, width: 300, height: 300))
+        window.contentView = overlay
+        overlay.placements = placements
+        return (window, overlay)
+    }
+
+    @Test func overlappingHitTargetsChooseTheNearestMark() {
+        // The marks are 14 points apart, so their hit targets overlap.
+        let (window, overlay) = overlay([placement("Upper", midY: 10), placement("Lower", midY: 24)])
+        defer { window.close() }
+
+        #expect(overlay.index(at: NSPoint(x: 11, y: 18)) == 1)
+        #expect(overlay.index(at: NSPoint(x: 11, y: 16)) == 0)
+    }
+
+    @Test func aPopoverClosesWhenItsMarkIsGone() throws {
+        let upper = placement("Upper", midY: 10)
+        let (window, overlay) = overlay([upper, placement("Lower", midY: 40)])
+        defer { window.close() }
+
+        overlay.showPopover(at: 0)
+        let popover = try #require(overlay.popover)
+        overlay.placements = [upper]
+        #expect(overlay.popover === popover)
+
+        overlay.placements = [placement("Upper, changed", midY: 10)]
+        #expect(overlay.popover == nil)
+    }
+
+    @Test func anOldAccessibilityButtonDoesNotOpenAnotherMark() throws {
+        let (window, overlay) = overlay([placement("A", midY: 10)])
+        defer { window.close() }
+        let oldButton = try #require(overlay.accessibilityElements.first)
+
+        overlay.placements = [placement("B", midY: 10)]
+
+        #expect(oldButton.accessibilityPerformPress() == false)
+        #expect(overlay.popover == nil)
+        #expect(overlay.accessibilityElements.first?.accessibilityPerformPress() == true)
+        #expect(overlay.popover != nil)
+    }
 }

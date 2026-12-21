@@ -34,6 +34,11 @@ final class MarginMarkOverlayView: NSView {
     var placements: [Placement] = [] {
         didSet {
             guard placements != oldValue else { return }
+            // A popover is a snapshot of its message. Close it when its mark
+            // is gone, so that it never shows a finding that the host removed.
+            if let shownPlacement, !placements.contains(shownPlacement) {
+                closePopover()
+            }
             needsDisplay = true
             rebuildToolTips()
             window?.invalidateCursorRects(for: self)
@@ -48,7 +53,11 @@ final class MarginMarkOverlayView: NSView {
     /// The accessibility elements of the marks, one per placement.
     private(set) var accessibilityElements: [MarkElement] = []
 
-    private var popover: NSPopover?
+    /// The open popover, or `nil`.
+    private(set) var popover: NSPopover?
+
+    /// The placement that the open popover shows, or `nil`.
+    private var shownPlacement: Placement?
 
     override var isFlipped: Bool { true }
 
@@ -59,8 +68,13 @@ final class MarginMarkOverlayView: NSView {
         return NSRect(x: (Self.columnWidth - size) / 2 + 2, y: midY - size / 2, width: size, height: size)
     }
 
-    private func index(at point: NSPoint) -> Int? {
-        placements.indices.first { rect(at: $0).insetBy(dx: -2, dy: -2).contains(point) }
+    /// The mark at `point`, in this view's coordinates. The hit targets of
+    /// marks on adjacent lines can overlap, so take the mark whose centre is
+    /// nearest to the point.
+    func index(at point: NSPoint) -> Int? {
+        placements.indices
+            .filter { rect(at: $0).insetBy(dx: -2, dy: -2).contains(point) }
+            .min { abs(rect(at: $0).midY - point.y) < abs(rect(at: $1).midY - point.y) }
     }
 
     // MARK: Drawing
@@ -121,7 +135,7 @@ final class MarginMarkOverlayView: NSView {
     /// Shows the message of the mark at `index` in a popover beside it.
     func showPopover(at index: Int) {
         guard placements.indices.contains(index) else { return }
-        popover?.close()
+        closePopover()
         let popover = NSPopover()
         popover.behavior = .transient
         popover.contentViewController = NSHostingController(rootView:
@@ -132,6 +146,23 @@ final class MarginMarkOverlayView: NSView {
         )
         popover.show(relativeTo: rect(at: index), of: self, preferredEdge: .maxX)
         self.popover = popover
+        shownPlacement = placements[index]
+    }
+
+    /// Shows the popover of a placement, if the overlay still has it.
+    ///
+    /// - Returns: `false` if the overlay no longer has the placement.
+    @discardableResult
+    func showPopover(for placement: Placement) -> Bool {
+        guard let index = placements.firstIndex(of: placement) else { return false }
+        showPopover(at: index)
+        return true
+    }
+
+    private func closePopover() {
+        popover?.close()
+        popover = nil
+        shownPlacement = nil
     }
 
     // MARK: Accessibility
@@ -140,13 +171,16 @@ final class MarginMarkOverlayView: NSView {
     ///
     /// Its frame is in the text view's coordinates, so AppKit moves it when
     /// the text scrolls. The overlay makes new elements each time the marks
-    /// change.
+    /// change. VoiceOver can keep an old element, so a press finds its mark
+    /// by its placement, not by its index, and does nothing if the mark is
+    /// gone.
     final class MarkElement: NSAccessibilityElement {
-        private let press: @MainActor @Sendable () -> Void
+        private let press: @MainActor @Sendable () -> Bool
 
         @MainActor
         init(overlay: MarginMarkOverlayView, index: Int) {
-            press = { [weak overlay] in overlay?.showPopover(at: index) }
+            let placement = overlay.placements[index]
+            press = { [weak overlay] in overlay?.showPopover(for: placement) ?? false }
             super.init()
             setAccessibilityRole(.button)
             setAccessibilityIdentifier("fountainEditor.marginMark")
@@ -158,8 +192,7 @@ final class MarginMarkOverlayView: NSView {
         /// AppKit asks for accessibility on the main thread.
         override func accessibilityPerformPress() -> Bool {
             let press = press
-            MainActor.assumeIsolated { press() }
-            return true
+            return MainActor.assumeIsolated { press() }
         }
     }
 }
