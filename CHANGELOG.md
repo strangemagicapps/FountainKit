@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/strangemagicapps/FountainKit/compare/0.3.0...0.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* put each margin mark's accessibility button over its mark ([#39](https://github.com/strangemagicapps/FountainKit/issues/39)) ([483795a](https://github.com/strangemagicapps/FountainKit/commit/483795a1f1d1250e902081d0342cdad03dcf7a7a))
+
 ## [0.3.0](https://github.com/strangemagicapps/FountainKit/compare/0.2.1...0.3.0) (2026-12-21)
 
 
