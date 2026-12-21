@@ -49,6 +49,33 @@ final class GutterTextView: NSTextView {
         didSet { refreshGutter() }
     }
 
+    /// The host's margin marks, sorted by location, or `nil` when the host
+    /// does not use marks. While this is not `nil`, the left inset has a
+    /// column for the marks.
+    var marginMarks: [MarginMark]? {
+        didSet {
+            guard marginMarks != oldValue else { return }
+            refreshMarginMarks()
+        }
+    }
+
+    /// Mark placements collected during the in-progress viewport layout pass.
+    private var pendingPlacements: [MarginMarkOverlayView.Placement] = []
+
+    /// The overlay that draws the margin marks, created the first time the
+    /// host passes marks.
+    private var markOverlay: MarginMarkOverlayView?
+
+    private func makeMarkOverlayIfNeeded() -> MarginMarkOverlayView {
+        if let markOverlay { return markOverlay }
+        let view = MarginMarkOverlayView(frame: bounds)
+        view.autoresizingMask = [.width, .height]
+        view.originProvider = { [weak self] in self?.textContainerOrigin ?? .zero }
+        addSubview(view)
+        markOverlay = view
+        return view
+    }
+
     /// Labels collected during the in-progress viewport layout pass:
     /// the element name and the fragment's top Y in container coordinates.
     private var pendingLabels: [GutterOverlayView.Label] = []
@@ -72,11 +99,13 @@ final class GutterTextView: NSTextView {
     override func textViewportLayoutControllerWillLayout(_ controller: NSTextViewportLayoutController) {
         super.textViewportLayoutControllerWillLayout(controller)
         pendingLabels.removeAll(keepingCapacity: true)
+        pendingPlacements.removeAll(keepingCapacity: true)
     }
 
     override func textViewportLayoutController(_ controller: NSTextViewportLayoutController,
                                                configureRenderingSurfaceFor textLayoutFragment: NSTextLayoutFragment) {
         super.textViewportLayoutController(controller, configureRenderingSurfaceFor: textLayoutFragment)
+        collectMarginMarks(for: textLayoutFragment)
         guard showsElementGutter,
               let element = element(for: textLayoutFragment),
               let name = element.displayName else { return }
@@ -94,6 +123,52 @@ final class GutterTextView: NSTextView {
         } else {
             overlay?.labels = []
         }
+        if marginMarks != nil {
+            makeMarkOverlayIfNeeded().placements = pendingPlacements
+        }
+    }
+
+    // MARK: - Margin marks
+
+    /// Records the marks whose location is in the fragment's paragraph, as
+    /// one placement beside its first line.
+    private func collectMarginMarks(for fragment: NSTextLayoutFragment) {
+        guard let marks = marginMarks, !marks.isEmpty,
+              let contentManager = textLayoutManager?.textContentManager else { return }
+        let start = contentManager.offset(from: contentManager.documentRange.location,
+                                          to: fragment.rangeInElement.location)
+        let end = contentManager.offset(from: contentManager.documentRange.location,
+                                        to: fragment.rangeInElement.endLocation)
+        // An empty last paragraph has no characters, but a mark at the end of
+        // the text still belongs to it.
+        let range = start..<max(end, start + 1)
+        guard let (severity, message) = MarginMark.combined(MarginMark.marks(marks, in: range)) else { return }
+        pendingPlacements.append(.init(severity: severity, message: message, midY: firstLineMidY(of: fragment)))
+    }
+
+    /// The vertical centre of a fragment's first line, in text-container
+    /// coordinates.
+    private func firstLineMidY(of fragment: NSTextLayoutFragment) -> CGFloat {
+        let top = fragment.layoutFragmentFrame.minY
+        guard let line = fragment.textLineFragments.first else { return top }
+        return top + line.typographicBounds.midY
+    }
+
+    /// Re-collects the visible marks after the host changes them.
+    private func refreshMarginMarks() {
+        if marginMarks == nil {
+            markOverlay?.placements = []
+        } else {
+            textLayoutManager?.textViewportLayoutController.layoutViewport()
+        }
+    }
+
+    /// The marks are not views that AppKit can find on its own, so add them
+    /// to the text view's accessibility children.
+    override func accessibilityChildren() -> [Any]? {
+        let marks = markOverlay?.accessibilityElements ?? []
+        guard !marks.isEmpty else { return super.accessibilityChildren() }
+        return (super.accessibilityChildren() ?? []) + marks
     }
 
     /// The baseline of a fragment's first line, in text-container coordinates,

@@ -164,6 +164,33 @@ FountainEditor(text: $text,
                gutterLabelStyle: .textAndIcon)  // or .text, .icon
 ```
 
+## Margin marks
+
+A host app can put marks in the editor's left margin, for example to flag
+problems that its own checks found in the script. Each `MarginMark` has a
+UTF-16 offset in the text, a message and a severity (`.note`, `.warning` or
+`.error`). The editor draws the mark's symbol beside the paragraph that
+contains the offset:
+
+```swift
+FountainEditor(text: $text,
+               bridge: bridge,
+               marginMarks: [
+                   MarginMark(id: "long-line", location: 120,
+                              message: "This line does not fit on one caption."),
+               ])
+```
+
+- Pointing at a mark shows its message in a tooltip. Clicking it shows the
+  message in a popover. VoiceOver reads each mark as a button.
+- When several marks fall in one paragraph, the editor draws one symbol for
+  the most severe mark, and shows all the messages.
+- `marginMarks` defaults to `nil`, which leaves the margin as it was. Any
+  array, even an empty one, adds a column for the marks to the left margin,
+  so the text does not move when marks come and go.
+- The editor does not move marks while the user types. Recompute them from
+  the new text and pass them in again.
+
 ## Installation
 
 Add the package to your `Package.swift`:
