@@ -43,6 +43,11 @@ final class MarginMarkOverlayView: NSView {
             rebuildToolTips()
             window?.invalidateCursorRects(for: self)
             accessibilityElements = placements.indices.map { MarkElement(overlay: self, index: $0) }
+            // The window's accessibility hit test goes down the views, and
+            // the overlay is the view on top of a mark. With the buttons as
+            // its children, AppKit finds the button under the point. Without
+            // them, it answers with the text view.
+            setAccessibilityChildren(accessibilityElements)
         }
     }
 
