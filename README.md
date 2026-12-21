@@ -197,7 +197,7 @@ Add the package to your `Package.swift`:
 
 <!-- x-release-please-start-version -->
 ```swift
-.package(url: "https://github.com/strangemagicapps/FountainKit", from: "0.2.1"),
+.package(url: "https://github.com/strangemagicapps/FountainKit", from: "0.3.0"),
 ```
 <!-- x-release-please-end -->
 
