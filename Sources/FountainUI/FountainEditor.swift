@@ -20,6 +20,7 @@ public struct FountainEditor: View {
     private let showsElementGutter: Bool
     private let gutterLabelStyle: GutterLabelStyle
     private let fontName: String
+    private let marginMarks: [MarginMark]?
 
     /// The font family the editor uses when none is given: SF Mono, the
     /// system monospaced face.
@@ -39,18 +40,25 @@ public struct FountainEditor: View {
     ///     making the parser's per-line classification visible while writing.
     ///   - gutterLabelStyle: How the gutter labels each line — by name, by SF
     ///     Symbol, or both. Ignored when `showsElementGutter` is `false`.
+    ///   - marginMarks: Marks to draw in the left margin, each beside the
+    ///     paragraph that contains its location. Pass `nil` (the default) when
+    ///     the host does not use marks. Any array, even an empty one, adds a
+    ///     column for the marks to the left margin, so the text does not move
+    ///     when marks come and go.
     public init(text: Binding<String>,
                 bridge: EditorBridge,
                 fontName: String = FountainEditor.defaultFontName,
                 highlightsSurtitledLines: Bool = false,
                 showsElementGutter: Bool = false,
-                gutterLabelStyle: GutterLabelStyle = .text) {
+                gutterLabelStyle: GutterLabelStyle = .text,
+                marginMarks: [MarginMark]? = nil) {
         self._text = text
         self.bridge = bridge
         self.fontName = fontName
         self.highlightsSurtitledLines = highlightsSurtitledLines
         self.showsElementGutter = showsElementGutter
         self.gutterLabelStyle = gutterLabelStyle
+        self.marginMarks = marginMarks
     }
 
     public var body: some View {
@@ -59,6 +67,7 @@ public struct FountainEditor: View {
                                       highlightsSurtitledLines: highlightsSurtitledLines,
                                       showsElementGutter: showsElementGutter,
                                       gutterLabelStyle: gutterLabelStyle,
+                                      marginMarks: marginMarks,
                                       bridge: bridge)
     }
 }

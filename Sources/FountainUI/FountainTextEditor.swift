@@ -63,6 +63,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// How the gutter labels each line (name, icon, or both).
     var gutterLabelStyle: GutterLabelStyle
 
+    /// The host's margin marks, or `nil` when the host does not use marks.
+    var marginMarks: [MarginMark]?
+
     /// Bridge used by the navigator to move the cursor.
     var bridge: EditorBridge
 
@@ -75,8 +78,17 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// Left text-container inset: a narrow margin normally, widened to host the
     /// element-type gutter when it's shown — by however much the chosen label
     /// style needs.
-    private func leftInset(gutterOn: Bool, style: GutterLabelStyle) -> CGFloat {
-        gutterOn ? GutterTextView.gutterWidth(for: style) : 48
+    ///
+    /// When the host uses margin marks, the inset also has a column for them
+    /// at its left edge.
+    private func leftInset(gutterOn: Bool, style: GutterLabelStyle, marksOn: Bool) -> CGFloat {
+        (gutterOn ? GutterTextView.gutterWidth(for: style) : 48)
+            + (marksOn ? MarginMarkOverlayView.columnWidth : 0)
+    }
+
+    /// The marks sorted by location, as the text view needs them.
+    private var sortedMarginMarks: [MarginMark]? {
+        marginMarks?.sorted { $0.location < $1.location }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -137,7 +149,8 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.textColor = .textColor
         textView.backgroundColor = .textBackgroundColor
         textView.textContainerInset = NSSize(
-            width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle),
+            width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle,
+                             marksOn: marginMarks != nil),
             height: topInset)
 
         textView.typingAttributes = [
@@ -149,6 +162,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.gutterLabelStyle = gutterLabelStyle
         textView.showsElementGutter = showsElementGutter
         context.coordinator.restyle()
+        textView.marginMarks = sortedMarginMarks
 
         // Let the navigator drive the caret through the bridge, and report the
         // caret's position back to the navigator for highlighting.
@@ -173,11 +187,13 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         // in place) before letting the text view repaint its labels.
         let gutterChanged = context.coordinator.showsElementGutter != showsElementGutter
         let styleChanged = context.coordinator.gutterLabelStyle != gutterLabelStyle
-        if gutterChanged || styleChanged {
+        let marksOnChanged = (textView.marginMarks != nil) != (marginMarks != nil)
+        if gutterChanged || styleChanged || marksOnChanged {
             context.coordinator.showsElementGutter = showsElementGutter
             context.coordinator.gutterLabelStyle = gutterLabelStyle
             textView.textContainerInset = NSSize(
-                width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle),
+                width: leftInset(gutterOn: showsElementGutter, style: gutterLabelStyle,
+                                 marksOn: marginMarks != nil),
                 height: topInset)
             if styleChanged { textView.gutterLabelStyle = gutterLabelStyle }
             if gutterChanged { textView.showsElementGutter = showsElementGutter }
@@ -210,6 +226,8 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
             textView.string = text
             context.coordinator.restyle()
         }
+
+        textView.marginMarks = sortedMarginMarks
     }
 
     @MainActor
