@@ -105,6 +105,10 @@ does.
 - **Display cues.** A line wholly in brackets outside dialogue, such as
   `(THUNDER)`, is a `.cue` rather than action. Theatre scripts use these
   for sound effects and other non-verbal moments.
+- **A heading without a blank line after it is action.** The spec wants a
+  blank line before and after a scene heading. Read literally, an uppercase
+  `INT. HOUSE - DAY` with text straight below it would be a character cue,
+  so FountainKit never reads a line that starts like a heading as a cue.
 - **Lyrics inside dialogue.** A `~` line under a character cue keeps the
   speech going, so a line spoken after a sung one is still dialogue. The
   spec doesn't say either way.
@@ -114,7 +118,6 @@ does.
 | Spec feature | What FountainKit does now | Issue |
 | --- | --- | --- |
 | Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
-| Blank line after a scene heading | Not required, so a heading directly above action is still a heading | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Scene numbers `#1A#` | Kept in the heading text | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Dual dialogue `^` | Each speech is recognised, but the two aren't paired | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Title page keys and values | Lines are marked as title page but not split into keys and values | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
