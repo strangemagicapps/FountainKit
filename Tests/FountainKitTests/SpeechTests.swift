@@ -161,6 +161,20 @@ struct SpeechTests {
                 "the forcing @, the dual-dialogue ^ and (extensions) are markup, not name")
     }
 
+    @Test("A caret on the cue marks a speech as dual dialogue")
+    func dualDialogue() {
+        let text = """
+        BRACK
+        Me too.
+
+        HEDDA (V.O.) ^
+        And me.
+        """
+        let speeches = FountainParser.speeches(from: text)
+        #expect(speeches.map(\.isDualDialogue) == [false, true])
+        #expect(speeches.map(\.speaker) == ["BRACK", "HEDDA"])
+    }
+
     @Test("A cue with nothing under it is still a speech")
     func cueWithoutDialogue() {
         // Mid-typing: the writer has named a speaker and not yet written the

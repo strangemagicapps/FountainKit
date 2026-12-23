@@ -31,7 +31,9 @@ line's content without the markers that only set its kind (`@`, `!`, `.`,
 `>`, `~`, `#`, `=`), and with consecutive action lines joined into one
 paragraph. A scene heading's number, as in `INT. HOUSE - DAY #1A#`, is taken
 off its text into `sceneNumber`. `FountainParser.outline(from:)` lists the
-scene headings and sections, for a navigator.
+scene headings and sections, for a navigator. A character cue's
+dual-dialogue `^` is taken off its text into `isDualDialogue`, which
+`Speech` has too; a dual speech pairs with the speech just before it.
 
 ### Cues and square brackets
 
@@ -119,7 +121,6 @@ does.
 | Spec feature | What FountainKit does now | Issue |
 | --- | --- | --- |
 | Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
-| Dual dialogue `^` | Each speech is recognised, but the two aren't paired | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Title page keys and values | Lines are marked as title page but not split into keys and values | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Indentation and tabs in action | Kept in the source, trimmed from `ParsedElement.text` | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Escaped emphasis `\*` | FountainUI still shows the text as emphasised | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |

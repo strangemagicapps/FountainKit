@@ -171,7 +171,8 @@ public enum FountainWriter {
             let heading = element.sceneNumber.map { "\(text) #\($0)#" } ?? text
             return [forced ? "." + heading : heading]
         case .character:
-            return [forced ? "@" + text : text]
+            let cue = element.isDualDialogue ? text + " ^" : text
+            return [forced ? "@" + cue : cue]
         case .transition:
             return [forced ? "> " + text : text]
         case .action:
