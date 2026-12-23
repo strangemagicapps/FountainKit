@@ -304,7 +304,7 @@ public enum FountainParser {
                 // A cue opens a speech, and a lyric inside one keeps it going,
                 // so a line spoken after a sung one is still dialogue.
                 inDialogue = forced == .character || (forced == .lyric && inDialogue)
-            } else if isSceneHeading(trimmed, prevEmpty: prevEmpty) {
+            } else if isSceneHeading(trimmed, prevEmpty: prevEmpty, nextEmpty: nextEmpty) {
                 element = .sceneHeading
                 inDialogue = false
             } else if isTransition(trimmed, prevEmpty: prevEmpty, nextEmpty: nextEmpty) {
@@ -583,8 +583,17 @@ public enum FountainParser {
         }
     }
 
-    private static func isSceneHeading(_ trimmed: String, prevEmpty: Bool) -> Bool {
-        guard prevEmpty else { return false }
+    /// A line that starts with `INT`, `EXT`, `EST`, `INT./EXT` or `I/E`, with a
+    /// blank line before and after it, as the spec says. A heading with a
+    /// line straight below it is action until a blank line separates them;
+    /// a leading `.` forces a heading without either blank line.
+    private static func isSceneHeading(_ trimmed: String, prevEmpty: Bool, nextEmpty: Bool) -> Bool {
+        prevEmpty && nextEmpty && hasSceneHeadingPrefix(trimmed)
+    }
+
+    /// Whether `trimmed` starts the way a scene heading does, whatever is
+    /// around it.
+    private static func hasSceneHeadingPrefix(_ trimmed: String) -> Bool {
         let up = trimmed.uppercased()
         let prefixes = ["INT./EXT", "INT/EXT", "INT.", "INT ", "EXT.", "EXT ",
                         "EST.", "EST ", "I/E.", "I/E "]
@@ -622,8 +631,13 @@ public enum FountainParser {
     /// followed by a non-blank line (the dialogue). Extensions in either
     /// bracket, like `(V.O.)` or `[CONT'D]`, and the dual-dialogue caret `^`
     /// are ignored for the uppercase test.
+    ///
+    /// A line that starts like a scene heading is never a cue. With text
+    /// straight below it, it is not a heading either, as the spec wants a
+    /// blank line after a heading, but reading `INT. HOUSE - DAY` as a
+    /// speaker would turn the action below it into dialogue.
     private static func isCharacterCue(_ trimmed: String, prevEmpty: Bool, nextEmpty: Bool) -> Bool {
-        guard prevEmpty, !nextEmpty else { return false }
+        guard prevEmpty, !nextEmpty, !hasSceneHeadingPrefix(trimmed) else { return false }
 
         var core = trimmed
         if core.hasSuffix("^") { core.removeLast() }

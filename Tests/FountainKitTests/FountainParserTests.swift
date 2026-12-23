@@ -28,6 +28,42 @@ struct FountainParserTests {
         #expect(elements(text) == [.sceneHeading, .empty, .sceneHeading])
     }
 
+    @Test func aSceneHeadingNeedsABlankLineAfter() {
+        // The spec wants a blank line before and after a heading. With text
+        // straight below it, the line is action.
+        let text = """
+        INT. HOUSE - DAY
+        Mary enters.
+        """
+        #expect(elements(text) == [.action, .action])
+    }
+
+    @Test func namesThatStartLikeAHeadingAreStillCues() {
+        // Only the heading prefixes themselves are excluded from cues.
+        for name in ["ESTELLE", "INTERPRETER", "EXTRA"] {
+            #expect(elements("\(name)\nHello.") == [.character, .dialogue], "\(name)")
+        }
+    }
+
+    @Test func aSceneHeadingAtTheEndOfTheDocumentIsAHeading() {
+        #expect(elements("Action.\n\nINT. HOUSE - DAY") == [.action, .empty, .sceneHeading])
+        #expect(elements("Action.\n\nINT. HOUSE - DAY\n") == [.action, .empty, .sceneHeading],
+                "a final line break doesn't start another line")
+    }
+
+    @Test func aNoteBelowASceneHeadingIsNotABlankLine() {
+        #expect(elements("INT. HOUSE - DAY\n[[which house?]]") == [.action, .note])
+    }
+
+    @Test func aForcedSceneHeadingNeedsNoBlankLines() {
+        let text = """
+        Mary leaves.
+        .THE GARDEN
+        She sits.
+        """
+        #expect(elements(text) == [.action, .sceneHeading, .action])
+    }
+
     @Test func forcedSceneHeadingWithLeadingPeriod() {
         // A single leading period forces a heading; an ellipsis does not.
         #expect(elements(".A QUIET ROOM") == [.sceneHeading])

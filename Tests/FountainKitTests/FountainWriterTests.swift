@@ -369,6 +369,16 @@ struct FountainWriterTests {
         #expect(FountainWriter.write(parsed) == text)
     }
 
+    @Test func aHeadingIsFollowedByABlankLine() {
+        let elements = [
+            ParsedElement(kind: .sceneHeading, text: "INT. HOUSE - DAY"),
+            ParsedElement(kind: .action, text: "Mary enters."),
+        ]
+        let written = FountainWriter.write(elements)
+        #expect(written == "INT. HOUSE - DAY\n\nMary enters.\n")
+        #expect(kindsAndTexts(FountainParser.elements(from: written)) == kindsAndTexts(elements))
+    }
+
     @Test func nothingWritesNothing() {
         #expect(FountainWriter.write([]) == "")
         #expect(FountainWriter.write([ParsedElement(kind: .empty, text: "")]) == "")
