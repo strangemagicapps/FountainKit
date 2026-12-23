@@ -16,10 +16,12 @@ import AppKit
 struct ScriptFormatterTests {
 
     private func formatted(_ text: String,
+                           layout: ScriptLayout = .screenplay,
                            highlightingSurtitled: Bool = false)
         -> (attr: AttributedString, fmt: ScriptFormatter) {
         let font = ScriptFormatter.scriptFont(size: 13)
-        let fmt = ScriptFormatter(baseFont: font, highlightsSurtitledLines: highlightingSurtitled)
+        let fmt = ScriptFormatter(baseFont: font, layout: layout,
+                                  highlightsSurtitledLines: highlightingSurtitled)
         return (fmt.attributedString(for: text), fmt)
     }
 
@@ -36,14 +38,23 @@ struct ScriptFormatterTests {
         attr[idx..<attr.endIndex].runs.first?.attributes
     }
 
+    /// `container`'s AppKit attributes as a `[Key: Any]` dictionary.
+    ///
+    /// `NSFont` and `NSParagraphStyle` are not `Sendable`, so the typed
+    /// `.appKit.font` / `.appKit.paragraphStyle` accessors warn under Swift 6.
+    /// Read through the dictionary, as `ScriptFormatter` does, to avoid that.
+    private func appKitAttributes(_ container: AttributeContainer) -> [NSAttributedString.Key: Any] {
+        (try? Dictionary(container, including: \.appKit)) ?? [:]
+    }
+
     private func paragraphStyle(_ attr: AttributedString,
                                 at idx: AttributedString.Index) -> NSParagraphStyle? {
-        attributes(attr, at: idx)?.appKit.paragraphStyle
+        attributes(attr, at: idx).flatMap { appKitAttributes($0)[.paragraphStyle] as? NSParagraphStyle }
     }
 
     private func font(_ attr: AttributedString,
                       at idx: AttributedString.Index) -> NSFont? {
-        attributes(attr, at: idx)?.appKit.font
+        attributes(attr, at: idx).flatMap { appKitAttributes($0)[.font] as? NSFont }
     }
 
     /// The resolved opacity of the foreground colour at `idx`.
@@ -99,6 +110,42 @@ struct ScriptFormatterTests {
         let (attr, fmt) = formatted(text)
         let idx = index(of: "Hello.", in: text, attr)
         #expect(paragraphStyle(attr, at: idx)?.firstLineHeadIndent == 10 * fmt.charWidth)
+    }
+
+    @Test(arguments: [
+        (ScriptLayout.screenplay, CGFloat(10), CGFloat(45)),
+        (ScriptLayout.stagePlay, CGFloat(10), CGFloat(60)),
+    ])
+    func longDialogueUsesTheLayoutsColumns(layout: ScriptLayout,
+                                           left: CGFloat, right: CGFloat) {
+        // A line of verse longer than 50 characters: it wraps in either layout,
+        // so the paragraph's indents must hold on every line, not only the first.
+        let line = "Is this a dagger which I see before me, the handle toward my hand?"
+        let text = "INT. CASTLE - NIGHT\n\nMACBETH\n\(line)\n"
+        let (attr, fmt) = formatted(text, layout: layout)
+        let style = paragraphStyle(attr, at: index(of: line, in: text, attr))
+        #expect(style?.firstLineHeadIndent == left * fmt.charWidth)
+        #expect(style?.headIndent == left * fmt.charWidth)
+        #expect(style?.tailIndent == right * fmt.charWidth)
+    }
+
+    @Test(arguments: [
+        (ScriptLayout.screenplay, CGFloat(16), CGFloat(45)),
+        (ScriptLayout.stagePlay, CGFloat(10), CGFloat(55)),
+    ])
+    func parentheticalUsesTheLayoutsColumns(layout: ScriptLayout,
+                                            left: CGFloat, right: CGFloat) {
+        let text = "INT. CASTLE - NIGHT\n\nMACBETH\n(aside)\nWhat a night.\n"
+        let (attr, fmt) = formatted(text, layout: layout)
+        let style = paragraphStyle(attr, at: index(of: "(aside)", in: text, attr))
+        #expect(style?.headIndent == left * fmt.charWidth)
+        #expect(style?.tailIndent == right * fmt.charWidth)
+    }
+
+    @Test func stagePlayKeepsTheScreenplaysOtherColumns() {
+        let screenplay = ScriptLayout.screenplay, stagePlay = ScriptLayout.stagePlay
+        #expect(stagePlay.actionRight == screenplay.actionRight)
+        #expect(stagePlay.characterLeft == screenplay.characterLeft)
     }
 
     @Test func sceneHeadingIsBold() {
@@ -218,7 +265,7 @@ struct ScriptFormatterTests {
         let (attr, _) = formatted(text)
         var allFixedPitch = true
         for run in attr.runs {
-            guard let f = run.attributes.appKit.font else { continue }
+            guard let f = appKitAttributes(run.attributes)[.font] as? NSFont else { continue }
             if !f.fontDescriptor.symbolicTraits.contains(.monoSpace) {
                 // Courier reports fixed pitch via the trait; tolerate fonts that
                 // don't set it by also accepting equal advance widths.

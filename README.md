@@ -131,6 +131,20 @@ var body: some View {
 }
 ```
 
+## Stage play layout
+
+By default `FountainEditor` lays the script out as a screenplay, with
+dialogue in a block 35 characters wide. A stage play's dialogue, and verse
+especially, needs more of the line. Pass `layout: .stagePlay` to widen
+dialogue to 50 characters (columns 10 to 60) and parentheticals to columns 10
+to 55. Other elements keep their screenplay columns:
+
+```swift
+FountainEditor(text: $text,
+               bridge: bridge,
+               layout: .stagePlay)  // or .screenplay, the default
+```
+
 ## Saving and undo
 
 `NSTextView` merges a continuous run of typing into one undo step. If the

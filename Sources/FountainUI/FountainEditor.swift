@@ -20,6 +20,7 @@ public struct FountainEditor: View {
     private let showsElementGutter: Bool
     private let gutterLabelStyle: GutterLabelStyle
     private let fontName: String
+    private let layout: ScriptLayout
     private let marginMarks: [MarginMark]?
 
     /// The font family the editor uses when none is given: SF Mono, the
@@ -32,6 +33,9 @@ public struct FountainEditor: View {
     ///   - fontName: The monospaced font family to edit in, such as one chosen
     ///     with ``FountainFontPicker``. A family that isn't installed falls
     ///     back to SF Mono.
+    ///   - layout: The column geometry of each element kind. The default,
+    ///     ``ScriptLayout/screenplay``, lays the script out as a screenplay.
+    ///     Pass ``ScriptLayout/stagePlay`` for wider dialogue.
     ///   - highlightsSurtitledLines: When `true`, lines that aren't surtitled
     ///     (everything but dialogue, lyrics, and display cues) are drawn at
     ///     reduced opacity, so the lines a performance would surtitle stand out.
@@ -48,6 +52,7 @@ public struct FountainEditor: View {
     public init(text: Binding<String>,
                 bridge: EditorBridge,
                 fontName: String = FountainEditor.defaultFontName,
+                layout: ScriptLayout = .screenplay,
                 highlightsSurtitledLines: Bool = false,
                 showsElementGutter: Bool = false,
                 gutterLabelStyle: GutterLabelStyle = .text,
@@ -55,6 +60,7 @@ public struct FountainEditor: View {
         self._text = text
         self.bridge = bridge
         self.fontName = fontName
+        self.layout = layout
         self.highlightsSurtitledLines = highlightsSurtitledLines
         self.showsElementGutter = showsElementGutter
         self.gutterLabelStyle = gutterLabelStyle
@@ -64,6 +70,7 @@ public struct FountainEditor: View {
     public var body: some View {
         FountainTextViewRepresentable(text: $text,
                                       fontName: fontName,
+                                      layout: layout,
                                       highlightsSurtitledLines: highlightsSurtitledLines,
                                       showsElementGutter: showsElementGutter,
                                       gutterLabelStyle: gutterLabelStyle,

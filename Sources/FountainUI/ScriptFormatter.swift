@@ -25,16 +25,11 @@
 //  type is `@MainActor` and the string is bridged to `NSTextStorage` on the
 //  main actor.
 //
-//  Margins follow conventional industry layout, measured in character columns
-//  from the action (left) margin assuming a 10-character-per-inch typeface:
-//
-//      Element        left col   right col
-//      action            0          60      (6.0")
-//      scene heading     0          60
-//      character        22          60      (name cue ~3.7" from page edge)
-//      parenthetical    16          45
-//      dialogue         10          45      (~3.5" wide block)
-//      transition     right-aligned within 0…60
+//  Margins are measured in character columns from the action (left) margin,
+//  assuming a 10-character-per-inch typeface. The columns come from a
+//  ``ScriptLayout``: ``ScriptLayout/screenplay`` approximates a printed US
+//  screenplay page, and ``ScriptLayout/stagePlay`` widens dialogue for a stage
+//  play. Transitions are right-aligned within the action columns.
 //
 
 import AppKit
@@ -43,19 +38,12 @@ import FountainKit
 @MainActor
 struct ScriptFormatter {
 
-    /// Column geometry, in character widths from the action margin.
-    private enum Column {
-        static let actionRight: CGFloat = 60
-        static let characterLeft: CGFloat = 22
-        static let parenLeft: CGFloat = 16
-        static let parenRight: CGFloat = 45
-        static let dialogueLeft: CGFloat = 10
-        static let dialogueRight: CGFloat = 45
-    }
-
     let baseFont: NSFont
     /// Width of a single glyph in the (monospaced) base font.
     let charWidth: CGFloat
+
+    /// The column geometry of each element kind.
+    let layout: ScriptLayout
 
     /// When `true`, every line that isn't surtitled (dialogue, lyric, or a
     /// display cue) is drawn at reduced opacity, so the lines a live
@@ -68,9 +56,12 @@ struct ScriptFormatter {
     /// Opacity applied to non-surtitled lines while ``highlightsSurtitledLines`` is on.
     private static let dimmedOpacity: CGFloat = 0.3
 
-    init(baseFont: NSFont, highlightsSurtitledLines: Bool = false) {
+    init(baseFont: NSFont,
+         layout: ScriptLayout = .screenplay,
+         highlightsSurtitledLines: Bool = false) {
         self.baseFont = baseFont
         self.charWidth = ScriptFormatter.measureCharWidth(baseFont)
+        self.layout = layout
         self.highlightsSurtitledLines = highlightsSurtitledLines
     }
 
@@ -177,67 +168,67 @@ struct ScriptFormatter {
     private func attributes(for element: FountainElement) -> [NSAttributedString.Key: Any] {
         switch element {
         case .empty, .action, .titlePage:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight)]
+            return [.paragraphStyle: paragraph(head: 0, tail: layout.actionRight)]
 
         case .sceneHeading:
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight,
                                            spacingBefore: charWidth),
                 .font: bold(baseFont),
             ]
 
         case .character:
-            return [.paragraphStyle: paragraph(head: Column.characterLeft,
-                                               tail: Column.actionRight)]
+            return [.paragraphStyle: paragraph(head: layout.characterLeft,
+                                               tail: layout.actionRight)]
 
         case .parenthetical:
-            return [.paragraphStyle: paragraph(head: Column.parenLeft,
-                                               tail: Column.parenRight)]
+            return [.paragraphStyle: paragraph(head: layout.parentheticalLeft,
+                                               tail: layout.parentheticalRight)]
 
         case .dialogue:
-            return [.paragraphStyle: paragraph(head: Column.dialogueLeft,
-                                               tail: Column.dialogueRight)]
+            return [.paragraphStyle: paragraph(head: layout.dialogueLeft,
+                                               tail: layout.dialogueRight)]
 
         case .lyric:
             return [
-                .paragraphStyle: paragraph(head: Column.dialogueLeft,
-                                           tail: Column.dialogueRight),
+                .paragraphStyle: paragraph(head: layout.dialogueLeft,
+                                           tail: layout.dialogueRight),
                 .font: italic(baseFont),
             ]
 
         case .transition:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+            return [.paragraphStyle: paragraph(head: 0, tail: layout.actionRight,
                                                alignment: .right, spacingBefore: charWidth)]
 
         case .centered:
-            return [.paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+            return [.paragraphStyle: paragraph(head: 0, tail: layout.actionRight,
                                                alignment: .center)]
 
         case .cue:
             // A standalone display cue (sound effect / stage direction): action
             // margin in italic so it reads as distinct from ordinary action.
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
                 .font: italic(baseFont),
             ]
 
         case .pageBreak:
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight,
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight,
                                            alignment: .center),
                 .foregroundColor: NSColor.tertiaryLabelColor,
             ]
 
         case .section:
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
                 .font: bold(baseFont),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]
 
         case .synopsis:
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
                 .font: italic(baseFont),
                 .foregroundColor: NSColor.secondaryLabelColor,
             ]
@@ -246,7 +237,7 @@ struct ScriptFormatter {
             // A note to collaborators: action margin, muted, like a synopsis
             // but upright so the two can be told apart.
             return [
-                .paragraphStyle: paragraph(head: 0, tail: Column.actionRight),
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
                 .foregroundColor: Self.noteColor,
             ]
         }

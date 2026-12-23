@@ -54,6 +54,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
     /// The monospaced font family to render with (an app-wide preference).
     var fontName: String
 
+    /// The column geometry of each element kind.
+    var layout: ScriptLayout
+
     /// When `true`, non-surtitled lines are dimmed to spotlight the surtitled ones.
     var highlightsSurtitledLines: Bool
 
@@ -125,11 +128,13 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
 
         let font = FontCatalog.font(named: fontName, size: fontSize)
         context.coordinator.fontName = fontName
+        context.coordinator.layout = layout
         context.coordinator.highlightsSurtitledLines = highlightsSurtitledLines
         context.coordinator.showsElementGutter = showsElementGutter
         context.coordinator.gutterLabelStyle = gutterLabelStyle
         context.coordinator.formatter = ScriptFormatter(
-            baseFont: font, highlightsSurtitledLines: highlightsSurtitledLines)
+            baseFont: font, layout: layout,
+            highlightsSurtitledLines: highlightsSurtitledLines)
 
         textView.delegate = context.coordinator
         textView.isRichText = true
@@ -200,15 +205,19 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         }
 
         // Rebuild the formatter and restyle the document when the app-wide
-        // font preference changes or the surtitled-line highlight is toggled.
+        // font preference changes, the layout changes or the surtitled-line
+        // highlight is toggled.
         let fontChanged = context.coordinator.fontName != fontName
+        let layoutChanged = context.coordinator.layout != layout
         let highlightChanged = context.coordinator.highlightsSurtitledLines != highlightsSurtitledLines
-        if fontChanged || highlightChanged {
+        if fontChanged || layoutChanged || highlightChanged {
             let font = FontCatalog.font(named: fontName, size: fontSize)
             context.coordinator.fontName = fontName
+            context.coordinator.layout = layout
             context.coordinator.highlightsSurtitledLines = highlightsSurtitledLines
             context.coordinator.formatter = ScriptFormatter(
-                baseFont: font, highlightsSurtitledLines: highlightsSurtitledLines)
+                baseFont: font, layout: layout,
+                highlightsSurtitledLines: highlightsSurtitledLines)
             if fontChanged {
                 textView.font = font
                 textView.typingAttributes = [
@@ -236,6 +245,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         weak var textView: GutterTextView?
         var formatter: ScriptFormatter?
         var fontName: String?
+        var layout: ScriptLayout?
         var highlightsSurtitledLines: Bool?
         var showsElementGutter: Bool?
         var gutterLabelStyle: GutterLabelStyle?
