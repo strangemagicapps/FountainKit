@@ -29,6 +29,11 @@ public struct Speech: Equatable, Sendable {
     /// extension.
     public let speaker: String
 
+    /// Whether the cue ends with `^`, which marks this speech as dual
+    /// dialogue: spoken at the same time as the speech just before it, and
+    /// printed beside it. The pair is that speech and this one.
+    public let isDualDialogue: Bool
+
     /// The dialogue, parenthetical, lyric and note lines under the cue, in
     /// document order. Empty for a cue that has nothing under it yet.
     ///
@@ -53,10 +58,12 @@ public struct Speech: Equatable, Sendable {
         lines.filter(\.element.isSpokenAloud)
     }
 
-    public init(cue: ParsedLine, speaker: String, lines: [ParsedLine]) {
+    public init(cue: ParsedLine, speaker: String, lines: [ParsedLine],
+                isDualDialogue: Bool = false) {
         self.cue = cue
         self.speaker = speaker
         self.lines = lines
+        self.isDualDialogue = isDualDialogue
     }
 }
 
@@ -91,9 +98,11 @@ public extension FountainParser {
                 index += 1
             }
 
+            let cueText = text[utf16: cue.range].trimmed
             speeches.append(Speech(cue: cue,
                                    speaker: speakerName(inCueAt: cue.range, of: text),
-                                   lines: lines))
+                                   lines: lines,
+                                   isDualDialogue: splittingDualDialogueCaret(from: cueText).isDual))
         }
 
         return speeches
@@ -118,6 +127,13 @@ public extension FountainParser {
         case .dialogue, .parenthetical, .lyric, .note: true
         default: false
         }
+    }
+
+    /// `cue`, a trimmed character cue, without the `^` that ends a dual
+    /// dialogue cue, and whether it had one.
+    static func splittingDualDialogueCaret(from cue: Substring) -> (cue: Substring, isDual: Bool) {
+        guard cue.hasSuffix("^") else { return (cue, false) }
+        return (cue.dropLast().trimmed, true)
     }
 
     /// The speaker's name from a character-cue line.

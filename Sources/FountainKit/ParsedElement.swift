@@ -17,13 +17,14 @@
 /// element this is: the `@` that forces a character, `!` for action, `.` for
 /// a scene heading, `>` for a transition, `~` for a lyric, the `#`s of a
 /// section, the `=` of a synopsis and the `>…<` around centred text. A
-/// scene heading's number is taken off too, into ``sceneNumber``. The
+/// scene heading's number is taken off too, into ``sceneNumber``, and a
+/// character cue's dual-dialogue `^`, into ``isDualDialogue``. The
 /// kind carries that information instead, and ``FountainWriter`` puts a
 /// marker back only where the text would otherwise be read as something
 /// else.
 ///
 /// Everything else is kept exactly: emphasis, inline `[[notes]]`, a cue's
-/// `(V.O.)` extension and dual-dialogue `^`, and the brackets of a
+/// `(V.O.)` extension, and the brackets of a
 /// parenthetical or display cue. A ``FountainElement/note`` line keeps its
 /// `[[…]]`. Each line is trimmed of surrounding whitespace, so a line kept
 /// blank with two spaces, inside a speech or a note, has empty text.
@@ -70,15 +71,22 @@ public struct ParsedElement: Equatable, Sendable {
     /// one and for every other kind.
     public let sceneNumber: String?
 
+    /// Whether a character cue ends with `^`, which marks its speech as dual
+    /// dialogue: spoken at the same time as the speech just before it. The
+    /// `^` is not in ``text``. `false` for every other kind.
+    public let isDualDialogue: Bool
+
     public init(kind: FountainElement, text: String,
                 range: Range<Int> = 0..<0, notes: [Note] = [],
-                isInDialogue: Bool? = nil, sceneNumber: String? = nil) {
+                isInDialogue: Bool? = nil, sceneNumber: String? = nil,
+                isDualDialogue: Bool = false) {
         self.kind = kind
         self.text = text
         self.range = range
         self.notes = notes
         self.isInDialogue = isInDialogue
         self.sceneNumber = sceneNumber
+        self.isDualDialogue = isDualDialogue
     }
 }
 
@@ -128,6 +136,11 @@ public extension FountainParser {
                                               range: last.range.lowerBound..<line.range.upperBound,
                                               notes: merging(last.notes, line.notes),
                                               isInDialogue: last.isInDialogue))
+            } else if line.element == .character {
+                let (cue, isDual) = splittingDualDialogueCaret(from: lineText[...])
+                elements.append(ParsedElement(kind: .character, text: String(cue),
+                                              range: line.range, notes: line.notes,
+                                              isInDialogue: isInDialogue, isDualDialogue: isDual))
             } else if line.element == .sceneHeading {
                 let (heading, number) = splittingSceneNumber(from: lineText[...])
                 elements.append(ParsedElement(kind: .sceneHeading, text: String(heading.trimmed),

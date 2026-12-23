@@ -55,6 +55,7 @@ struct FountainWriterRoundTripTests {
         #expect(reparsed.map(\.isInDialogue) == original.map(\.isInDialogue))
         #expect(reparsed.map { $0.notes.map(\.text) } == original.map { $0.notes.map(\.text) })
         #expect(reparsed.map(\.sceneNumber) == original.map(\.sceneNumber))
+        #expect(reparsed.map(\.isDualDialogue) == original.map(\.isDualDialogue))
         #expect(speechContents(written) == speechContents(try fixture(name)),
                 "every line stays in the speech it was in")
     }
@@ -81,6 +82,8 @@ struct FountainWriterRoundTripTests {
         #expect(try kinds("page-break").contains(.pageBreak))
         #expect(try kinds("page-break").contains(.centered))
         #expect(try kinds("forced-elements").contains(.transition))
+        #expect(FountainParser.elements(from: try fixture("forced-elements"))
+                    .contains(where: \.isDualDialogue))
         #expect(FountainParser.elements(from: try fixture("scene-numbers"))
                     .compactMap(\.sceneNumber) == ["1", "1A", "I-1-A"])
 
@@ -147,7 +150,7 @@ struct ParsedElementTests {
         [[a note]]
         """
         #expect(elements(text).map(\.text) == [
-            "BOB (V.O.) ^", "(quietly)", "It's *very* late. [[caption: break]]", "[[a note]]",
+            "BOB (V.O.)", "(quietly)", "It's *very* late. [[caption: break]]", "[[a note]]",
         ])
     }
 
@@ -209,6 +212,20 @@ struct ParsedElementTests {
         #expect(parsed[0].text == "INT. HOUSE - DAY")
         #expect(parsed[0].sceneNumber == "1A")
         #expect(parsed[1].sceneNumber == nil)
+    }
+
+    @Test func dualDialogueCaretIsTakenOffTheCueText() {
+        let text = "BRACK\nMe too.\n\n@mr brack (V.O.) ^\nAnd me.\n"
+        let cues = FountainParser.elements(from: text).filter { $0.kind == .character }
+        #expect(cues.map(\.text) == ["BRACK", "mr brack (V.O.)"])
+        #expect(cues.map(\.isDualDialogue) == [false, true])
+    }
+
+    @Test func onlyACueIsDualDialogue() {
+        // A caret ending another kind of line is just text.
+        let parsed = FountainParser.elements(from: "She shrugs ^\n\nHEDDA\nWhy ^")
+        #expect(parsed.map(\.text) == ["She shrugs ^", "HEDDA", "Why ^"])
+        #expect(parsed.allSatisfy { !$0.isDualDialogue })
     }
 
     @Test func pageBreakHasNoText() {
@@ -395,6 +412,19 @@ struct FountainWriterTests {
             ParsedElement(kind: .sceneHeading, text: "THE SHED", sceneNumber: "2"),
         ]
         #expect(FountainWriter.write(elements) == "INT. HOUSE - DAY #1A#\n\n.THE SHED #2#\n")
+    }
+
+    @Test func dualDialogueIsWrittenBack() {
+        let elements = [
+            ParsedElement(kind: .character, text: "BRACK"),
+            ParsedElement(kind: .dialogue, text: "Me too."),
+            ParsedElement(kind: .character, text: "mr brack", isDualDialogue: true),
+            ParsedElement(kind: .dialogue, text: "And me."),
+        ]
+        let written = FountainWriter.write(elements)
+        #expect(written == "BRACK\nMe too.\n\n@mr brack ^\nAnd me.\n")
+        #expect(FountainParser.elements(from: written).map(\.isDualDialogue)
+                == [false, false, true, false])
     }
 
     @Test func nothingWritesNothing() {
