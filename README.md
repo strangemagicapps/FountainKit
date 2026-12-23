@@ -93,6 +93,11 @@ the text the user typed.
 FountainKit follows the [Fountain syntax](https://fountain.io/syntax), with
 a few additions and some parts not yet supported.
 
+A note can span several lines, but not a blank line. A blank line inside a
+speech or a note must be exactly two spaces, as the spec says. A line with
+one space, three spaces or a tab ends the speech or note, as an empty line
+does.
+
 ### Additions
 
 - **Square brackets** work as round ones do: `[she pauses]` is a
@@ -100,15 +105,15 @@ a few additions and some parts not yet supported.
 - **Display cues.** A line wholly in brackets outside dialogue, such as
   `(THUNDER)`, is a `.cue` rather than action. Theatre scripts use these
   for sound effects and other non-verbal moments.
+- **Lyrics inside dialogue.** A `~` line under a character cue keeps the
+  speech going, so a line spoken after a sung one is still dialogue. The
+  spec doesn't say either way.
 
 ### Not yet supported
 
 | Spec feature | What FountainKit does now | Issue |
 | --- | --- | --- |
 | Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
-| Notes over several lines | Only notes that open and close on one line are recognised | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
-| Two-space line inside dialogue | Ends the dialogue block; the next line is action | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
-| Lyrics inside dialogue | A `~` line ends the dialogue block | [#30](https://github.com/strangemagicapps/FountainKit/issues/30) |
 | Blank line after a scene heading | Not required, so a heading directly above action is still a heading | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Scene numbers `#1A#` | Kept in the heading text | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Dual dialogue `^` | Each speech is recognised, but the two aren't paired | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |

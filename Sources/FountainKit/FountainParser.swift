@@ -37,9 +37,10 @@ public enum FountainElement: Equatable, Sendable {
     case synopsis
     case pageBreak
     /// A line holding nothing but one or more Fountain notes, `[[...]]` — a
-    /// message to a collaborator that is never performed or printed. The
-    /// notes themselves are on ``ParsedLine/notes``. A note line inside a
-    /// dialogue block does not end it.
+    /// message to a collaborator that is never performed or printed — or
+    /// part of a note that spans several lines. The notes themselves are on
+    /// ``ParsedLine/notes``. A note line inside a dialogue block does not end
+    /// it.
     case note
 }
 
@@ -163,6 +164,11 @@ public struct ParsedLine: Equatable, Sendable {
     /// notes is a ``FountainElement/note``; any other line keeps its own
     /// element and carries its inline notes here, so `Hello. [[a note]]` is
     /// still dialogue.
+    ///
+    /// A note that spans several lines is on every line it touches, each time
+    /// with its whole ``Note/range``. To find the part of this line inside
+    /// it, clamp that range to ``range``. The lines wholly inside the note
+    /// are ``FountainElement/note`` lines.
     public let notes: [Note]
 
     public init(range: Range<Int>, element: FountainElement, notes: [Note] = []) {
@@ -177,12 +183,21 @@ public struct ParsedLine: Equatable, Sendable {
 ///
 /// FountainKit gives the note's text as written and attaches no meaning to
 /// it; conventions layered on top, such as a `caption:` prefix, are for the
-/// caller to read. A note must open and close on the same line.
+/// caller to read.
+///
+/// A note can span several lines, as the Fountain spec allows. It cannot
+/// cross a blank line: a blank line inside a note is written as two spaces.
+/// A `[[` with no `]]` before the next blank line is ordinary text, so a note
+/// that is still being typed doesn't change how the lines below it are read.
 public struct Note: Equatable, Sendable {
-    /// What is between the brackets, with surrounding whitespace trimmed.
+    /// What is between the brackets. Each line is trimmed of surrounding
+    /// whitespace, and the lines are joined with `"\n"`, so a two-space line
+    /// inside the note is an empty line here.
     public let text: String
 
-    /// UTF-16 offsets of the whole note, brackets included.
+    /// UTF-16 offsets of the whole note, brackets included. For a note over
+    /// several lines, this runs from the `[[` on its first line to the `]]`
+    /// on its last, on every line the note is listed on.
     public let range: Range<Int>
 
     public init(text: String, range: Range<Int>) {
@@ -236,6 +251,7 @@ public enum FountainParser {
         guard !lines.isEmpty else { return [] }
 
         let titlePageEnd = titlePageEndIndex(in: lines)
+        let lineNotes = extractNotes(from: lines)
 
         var result: [ParsedLine] = []
         result.reserveCapacity(lines.count)
@@ -245,21 +261,28 @@ public enum FountainParser {
         for i in lines.indices {
             // Classify the line as though its notes weren't there: a note never
             // changes what kind of line it sits on.
-            let (notes, withoutNotes) = extractNotes(from: lines[i])
-            let trimmed = String(withoutNotes.trimmed)
+            let notes = lineNotes[i].notes
+            let trimmed = String(lineNotes[i].remainder.trimmed)
             let isEmpty = trimmed.isEmpty
-            let prevEmpty = i == 0 || lines[i - 1].content.trimmed.isEmpty
-            let nextEmpty = i == lines.count - 1 || lines[i + 1].content.trimmed.isEmpty
+            // Read from the previous line's classification, so that a blank
+            // line kept in a speech with two spaces doesn't count as blank.
+            let prevEmpty = result.last.map { $0.element == .empty } ?? true
+            let nextEmpty = i == lines.count - 1 || lineNotes[i + 1].isBlank
 
             let element: FountainElement
 
             if i < titlePageEnd {
                 element = .titlePage
                 inDialogue = false
-            } else if isEmpty, !notes.isEmpty {
-                // Nothing but notes. Leaves `inDialogue` alone: a note between
-                // two lines of a speech does not end the speech.
+            } else if isEmpty, lineNotes[i].touchesNote {
+                // Nothing but notes, or part of a note over several lines.
+                // Leaves `inDialogue` alone: a note between two lines of a
+                // speech does not end the speech.
                 element = .note
+            } else if isEmpty, inDialogue, isKeptBlank(lines[i].content) {
+                // Two spaces keep a blank line inside a speech, as the spec
+                // says. The line is dialogue with no text, and the speech goes on.
+                element = .dialogue
             } else if isEmpty {
                 element = .empty
                 inDialogue = false
@@ -278,7 +301,9 @@ public enum FountainParser {
                 inDialogue = false
             } else if let forced = forcedElement(trimmed) {
                 element = forced
-                inDialogue = (forced == .character)
+                // A cue opens a speech, and a lyric inside one keeps it going,
+                // so a line spoken after a sung one is still dialogue.
+                inDialogue = forced == .character || (forced == .lyric && inDialogue)
             } else if isSceneHeading(trimmed, prevEmpty: prevEmpty) {
                 element = .sceneHeading
                 inDialogue = false
@@ -386,30 +411,117 @@ public enum FountainParser {
 
     // MARK: - Notes
 
-    /// The notes on `line`, and its content with them removed.
+    /// A line's notes, and its content with them taken out.
+    private struct LineNotes {
+        /// The notes on this line, including any that open on an earlier
+        /// line or close on a later one.
+        var notes: [Note] = []
+        /// The line's content outside any note.
+        var remainder = ""
+        /// Whether any part of the line is inside a note.
+        var touchesNote = false
+
+        /// Whether the line is blank: nothing outside notes, and no note.
+        var isBlank: Bool { !touchesNote && remainder.trimmed.isEmpty }
+    }
+
+    /// A line of exactly two spaces. The spec uses it to keep a blank line
+    /// inside a speech or a note, where an empty line would end it.
+    private static func isKeptBlank(_ content: String) -> Bool {
+        content == "  "
+    }
+
+    /// The notes on each line of `lines`, and each line's content with them
+    /// taken out.
     ///
-    /// A note runs from `[[` to the next `]]` on the same line. An unclosed
-    /// `[[` is left as ordinary text, so a note still being typed doesn't
-    /// change how the lines below it are read.
-    private static func extractNotes(from line: Line) -> (notes: [Note], remainder: String) {
-        let content = line.content
-        /// The UTF-16 offset in the document of a position in this line.
-        func documentOffset(_ index: String.Index) -> Int {
-            line.fullRange.lowerBound + content.utf16.distance(from: content.startIndex, to: index)
+    /// A note runs from `[[` to the next `]]`, on the same line or a later
+    /// one. It cannot cross a blank line, other than one kept with two
+    /// spaces. A `[[` with no `]]` before a blank line is ordinary text, so a
+    /// note still being typed changes nothing until its `]]` is typed, and
+    /// then only the lines up to it.
+    private static func extractNotes(from lines: [Line]) -> [LineNotes] {
+        var covered = Array(repeating: [Range<String.Index>](), count: lines.count)
+        var notes = Array(repeating: [Note](), count: lines.count)
+
+        /// The UTF-16 offset in the document of a position in line `index`.
+        func documentOffset(line index: Int, _ position: String.Index) -> Int {
+            let content = lines[index].content
+            return lines[index].fullRange.lowerBound
+                + content.utf16.distance(from: content.startIndex, to: position)
         }
 
-        var notes: [Note] = []
-        var remainder = ""
-        var rest = content[...]
-        while let open = rest.firstRange(of: "[["),
-              let close = rest[open.upperBound...].firstRange(of: "]]") {
-            remainder += rest[..<open.lowerBound]
-            notes.append(Note(text: String(rest[open.upperBound..<close.lowerBound].trimmed),
-                              range: documentOffset(open.lowerBound)..<documentOffset(close.upperBound)))
-            rest = rest[close.upperBound...]
+        var lineIndex = 0
+        var searchStart = lines.first?.content.startIndex
+        while lineIndex < lines.count {
+            let content = lines[lineIndex].content
+            guard let start = searchStart,
+                  let open = content[start...].firstRange(of: "[[") else {
+                lineIndex += 1
+                searchStart = lineIndex < lines.count ? lines[lineIndex].content.startIndex : nil
+                continue
+            }
+            guard let (closeLine, close) = closingBrackets(after: open.upperBound,
+                                                           onLine: lineIndex, in: lines) else {
+                // Unclosed: the brackets are text. Look for another note after them.
+                searchStart = open.upperBound
+                continue
+            }
+
+            let text: String
+            if closeLine == lineIndex {
+                text = String(content[open.upperBound..<close.lowerBound].trimmed)
+                covered[lineIndex].append(open.lowerBound..<close.upperBound)
+            } else {
+                var parts = [content[open.upperBound...].trimmed]
+                covered[lineIndex].append(open.lowerBound..<content.endIndex)
+                for inner in (lineIndex + 1)..<closeLine {
+                    let innerContent = lines[inner].content
+                    parts.append(innerContent.trimmed)
+                    covered[inner].append(innerContent.startIndex..<innerContent.endIndex)
+                }
+                let last = lines[closeLine].content
+                parts.append(last[..<close.lowerBound].trimmed)
+                covered[closeLine].append(last.startIndex..<close.upperBound)
+                text = String(parts.joined(separator: "\n").trimmed)
+            }
+            let note = Note(text: text,
+                            range: documentOffset(line: lineIndex, open.lowerBound)
+                                ..< documentOffset(line: closeLine, close.upperBound))
+            for line in lineIndex...closeLine {
+                notes[line].append(note)
+            }
+
+            lineIndex = closeLine
+            searchStart = close.upperBound
         }
-        remainder += rest
-        return (notes, remainder)
+
+        return lines.indices.map { index in
+            let content = lines[index].content
+            var remainder = ""
+            var position = content.startIndex
+            for range in covered[index] {
+                remainder += content[position..<range.lowerBound]
+                position = range.upperBound
+            }
+            remainder += content[position...]
+            return LineNotes(notes: notes[index], remainder: remainder,
+                             touchesNote: !covered[index].isEmpty)
+        }
+    }
+
+    /// Where the `]]` that closes a note opened at `start` on line `index`
+    /// is: on the same line, or on a later line before any blank line.
+    private static func closingBrackets(after start: String.Index, onLine index: Int,
+                                        in lines: [Line]) -> (line: Int, range: Range<String.Index>)? {
+        if let close = lines[index].content[start...].firstRange(of: "]]") {
+            return (index, close)
+        }
+        for next in lines.indices.dropFirst(index + 1) {
+            let content = lines[next].content
+            if content.trimmed.isEmpty, !isKeptBlank(content) { return nil }
+            if let close = content.firstRange(of: "]]") { return (next, close) }
+        }
+        return nil
     }
 
     // MARK: - Title page

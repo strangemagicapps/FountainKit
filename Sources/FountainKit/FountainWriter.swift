@@ -18,8 +18,15 @@
 /// Elements are separated by one blank line, except inside a dialogue block
 /// (a character cue and the dialogue, parenthetical, lyric and note lines
 /// under it), between consecutive lyrics outside one, and inside the title
-/// page, where they are on consecutive lines. An action paragraph of several
-/// lines is written as those lines.
+/// page, where they are on consecutive lines. An action paragraph or a note
+/// of several lines is written as those lines.
+///
+/// A note that spans several elements keeps them on consecutive lines, since
+/// a blank line would end it. A blank line inside a note, or a dialogue line
+/// with empty text, is written as two spaces, as the spec says. For elements
+/// that `FountainParser.elements(from:)` returned, the writer knows a note
+/// spans elements from the notes' ranges. For elements built by hand, it
+/// pairs each `[[` with the next `]]` in the elements' text.
 ///
 /// A lyric or note can sit inside a speech or outside it. The writer follows
 /// ``ParsedElement/isInDialogue``, so one that was outside the speech before
@@ -72,16 +79,18 @@ public enum FountainWriter {
     /// belong on consecutive lines, a blank line otherwise.
     private static func separators(for elements: [ParsedElement]) -> [String] {
         var separators: [String] = [""]
+        let insideNote = continuesNote(elements)
         // Whether the previous element opened or continued a speech.
         var inDialogue = elements[0].kind == .character
         for (previous, element) in zip(elements, elements.dropFirst()) {
+            let index = separators.count
             let joinsSpeech = inDialogue
                 && FountainParser.continuesSpeech(element.kind)
                 && (element.isInDialogue ?? true)
 
             let consecutive: Bool
             switch (previous.kind, element.kind) {
-            case _ where joinsSpeech:
+            case _ where joinsSpeech, _ where insideNote[index]:
                 consecutive = true
             case (.titlePage, .titlePage):
                 consecutive = true
@@ -96,6 +105,43 @@ public enum FountainWriter {
             inDialogue = element.kind == .character || joinsSpeech
         }
         return separators
+    }
+
+    /// For each element, whether it starts inside a note that opened in an
+    /// earlier element.
+    ///
+    /// For parsed elements, a note that starts before the element does. For
+    /// elements built by hand, each `[[` is paired with the next `]]` in
+    /// their text, and a `[[` with no `]]` after it is ordinary text.
+    private static func continuesNote(_ elements: [ParsedElement]) -> [Bool] {
+        var result = Array(repeating: false, count: elements.count)
+
+        var openedIn: Int?
+        for (index, element) in elements.enumerated() {
+            guard element.range.isEmpty else {
+                result[index] = element.notes.contains {
+                    $0.range.lowerBound < element.range.lowerBound
+                }
+                continue
+            }
+
+            var rest = element.text[...]
+            while true {
+                if let opened = openedIn {
+                    guard let close = rest.firstRange(of: "]]") else { break }
+                    for inside in elements.indices where inside > opened && inside <= index {
+                        result[inside] = true
+                    }
+                    openedIn = nil
+                    rest = rest[close.upperBound...]
+                } else {
+                    guard let open = rest.firstRange(of: "[[") else { break }
+                    openedIn = index
+                    rest = rest[open.upperBound...]
+                }
+            }
+        }
+        return result
     }
 
     /// The whole document, and the indices of each element's lines in it.
@@ -141,10 +187,19 @@ public enum FountainWriter {
             return ["> " + text + " <"]
         case .pageBreak:
             return ["==="]
-        case .empty, .titlePage, .dialogue, .parenthetical, .cue, .note:
+        case .dialogue:
+            // An empty dialogue line is a blank line kept in the speech.
+            return [text.isEmpty ? keptBlank : text]
+        case .note:
+            return text.split(separator: "\n", omittingEmptySubsequences: false)
+                .map { $0.isEmpty ? keptBlank : String($0) }
+        case .empty, .titlePage, .parenthetical, .cue:
             return [text]
         }
     }
+
+    /// The line the spec uses for a blank line inside a speech or a note.
+    private static let keptBlank = "  "
 
     // MARK: - Checking
 

@@ -24,23 +24,34 @@
 /// Everything else is kept exactly: emphasis, inline `[[notes]]`, a cue's
 /// `(V.O.)` extension and dual-dialogue `^`, and the brackets of a
 /// parenthetical or display cue. A ``FountainElement/note`` line keeps its
-/// `[[…]]`. Each line is trimmed of surrounding whitespace.
+/// `[[…]]`. Each line is trimmed of surrounding whitespace, so a line kept
+/// blank with two spaces, inside a speech or a note, has empty text.
 public struct ParsedElement: Equatable, Sendable {
 
     /// What kind of element this is.
     public let kind: FountainElement
 
     /// The element's text, as described on ``ParsedElement``. An action
-    /// paragraph of several lines joins them with `"\n"`; every other element
-    /// is a single line. Empty for a ``FountainElement/pageBreak``.
+    /// paragraph of several lines joins them with `"\n"`, and so does a
+    /// ``FountainElement/note`` of several lines; every other element is a
+    /// single line. Empty for a ``FountainElement/pageBreak``, and for a
+    /// blank line kept inside a speech with two spaces, which is a
+    /// ``FountainElement/dialogue``.
+    ///
+    /// A note that opens partway through a line and closes on a later one
+    /// is split between elements: the line it opens on, any
+    /// ``FountainElement/note`` lines wholly inside it, and the line it
+    /// closes on. Its ``Note`` is in the ``notes`` of each of them.
     public let text: String
 
     /// UTF-16 offsets of the element's lines in the source, terminators
     /// included. `0..<0` for an element built by hand rather than parsed.
     public let range: Range<Int>
 
-    /// The notes in the element's text, in order. They stay in ``text`` too;
-    /// this saves parsing them out again.
+    /// The notes in the element's text, in order, each once. They stay in
+    /// ``text`` too; this saves parsing them out again. A note that runs on
+    /// into another element is in that element's notes as well, with the
+    /// same whole range.
     public let notes: [Note]
 
     /// Whether the element is one of the lines under a character cue: the
@@ -85,6 +96,8 @@ public extension FountainParser {
 
         for line in parsed {
             defer { previousWasAction = line.element == .action }
+            // Whether the line starts inside a note that opened on an earlier line.
+            let continuesNote = line.notes.contains { $0.range.lowerBound < line.range.lowerBound }
             let isInDialogue = inSpeech && continuesSpeech(line.element)
             inSpeech = line.element == .character || isInDialogue
             guard line.element != .empty else { continue }
@@ -97,8 +110,17 @@ public extension FountainParser {
                 elements.append(ParsedElement(kind: .action,
                                               text: last.text + "\n" + lineText,
                                               range: last.range.lowerBound..<line.range.upperBound,
-                                              notes: last.notes + line.notes,
+                                              notes: merging(last.notes, line.notes),
                                               isInDialogue: false))
+            } else if line.element == .note, continuesNote,
+                      let last = elements.last, last.kind == .note {
+                // The lines of one note over several lines are one element.
+                elements.removeLast()
+                elements.append(ParsedElement(kind: .note,
+                                              text: last.text + "\n" + lineText,
+                                              range: last.range.lowerBound..<line.range.upperBound,
+                                              notes: merging(last.notes, line.notes),
+                                              isInDialogue: last.isInDialogue))
             } else {
                 elements.append(ParsedElement(kind: line.element, text: lineText,
                                               range: line.range, notes: line.notes,
@@ -106,6 +128,12 @@ public extension FountainParser {
             }
         }
         return elements
+    }
+
+    /// `first` followed by the notes of `second` that aren't in it already: a
+    /// note over several lines is on each of them.
+    private static func merging(_ first: [Note], _ second: [Note]) -> [Note] {
+        first + second.filter { !first.contains($0) }
     }
 
     /// `trimmed` without the marker that says it is a `kind` element.

@@ -6,7 +6,8 @@
 //  spoken under it.
 //
 //  The parser already knows where a speech begins and ends — a character cue
-//  opens one, a blank line closes it — but it only ever reported that as a
+//  opens one, a blank line closes it (a line of two spaces is kept in the
+//  speech instead, as the spec says) — but it only ever reported that as a
 //  per-line classification, so every caller had to rediscover the grouping,
 //  and a caller that kept only the spoken lines lost the cue and with it the
 //  speaker's name. Emitting the grouping here means one definition of "a
@@ -30,6 +31,9 @@ public struct Speech: Equatable, Sendable {
 
     /// The dialogue, parenthetical, lyric and note lines under the cue, in
     /// document order. Empty for a cue that has nothing under it yet.
+    ///
+    /// A blank line kept in the speech with two spaces is a dialogue line
+    /// whose text is only those spaces.
     public let lines: [ParsedLine]
 
     /// UTF-16 offsets spanning the cue through the end of the last line,
@@ -41,6 +45,10 @@ public struct Speech: Equatable, Sendable {
     /// Just the lines an audience hears: dialogue and sung lyric, without the
     /// parentheticals that are performance notes rather than speech, or the
     /// Fountain notes that are never performed at all.
+    ///
+    /// This includes any blank line kept in the speech with two spaces, which
+    /// is dialogue with no text. A caller that captions each line may want to
+    /// skip it, or read it as a break.
     public var spokenLines: [ParsedLine] {
         lines.filter(\.element.isSpokenAloud)
     }

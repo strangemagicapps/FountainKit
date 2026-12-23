@@ -14,6 +14,7 @@ import Testing
 /// The fixture files, by name without extension.
 private let fixtures = [
     "title-page", "square-bracket-cues", "notes", "lyrics",
+    "notes-over-lines", "dialogue-continuity",
     "sections", "page-break", "forced-elements", "full-scene",
 ]
 
@@ -52,6 +53,7 @@ struct FountainWriterRoundTripTests {
         let reparsed = FountainParser.elements(from: written)
         #expect(kindsAndTexts(reparsed) == kindsAndTexts(original))
         #expect(reparsed.map(\.isInDialogue) == original.map(\.isInDialogue))
+        #expect(reparsed.map { $0.notes.map(\.text) } == original.map { $0.notes.map(\.text) })
         #expect(speechContents(written) == speechContents(try fixture(name)),
                 "every line stays in the speech it was in")
     }
@@ -78,6 +80,20 @@ struct FountainWriterRoundTripTests {
         #expect(try kinds("page-break").contains(.pageBreak))
         #expect(try kinds("page-break").contains(.centered))
         #expect(try kinds("forced-elements").contains(.transition))
+
+        let notes = FountainParser.elements(from: try fixture("notes-over-lines"))
+        #expect(notes.contains { $0.kind == .note && $0.text.contains("\n\n") },
+                "a note with a kept blank line")
+        #expect(notes.contains { $0.kind == .action && $0.text.hasSuffix("[[is this") },
+                "a note opening partway through action")
+        #expect(notes.contains { $0.kind == .dialogue && $0.text.hasSuffix("[[check") },
+                "a note opening partway through dialogue")
+
+        let continuity = FountainParser.elements(from: try fixture("dialogue-continuity"))
+        #expect(continuity.contains { $0.kind == .dialogue && $0.text.isEmpty },
+                "a kept blank line in dialogue")
+        #expect(continuity.contains { $0.kind == .dialogue && $0.text == "Or none for anyone." },
+                "dialogue after a lyric")
     }
 }
 
@@ -161,6 +177,28 @@ struct ParsedElementTests {
         """
         #expect(FountainParser.elements(from: text).map(\.isInDialogue)
                 == [false, true, true, false, false])
+    }
+
+    @Test func aNoteOverSeveralLinesIsOneElement() {
+        let text = "[[A note\n  \nthat continues]]\n\nAction."
+        #expect(elements(text) == [
+            KindAndText(kind: .note, text: "[[A note\n\nthat continues]]"),
+            KindAndText(kind: .action, text: "Action."),
+        ])
+        #expect(FountainParser.elements(from: text)[0].notes.map(\.text)
+                == ["A note\n\nthat continues"])
+    }
+
+    @Test func aKeptBlankLineIsDialogueWithNoText() {
+        let text = "HEDDA\nIs there tea?\n  \nThere is never any tea."
+        let parsed = FountainParser.elements(from: text)
+        #expect(kindsAndTexts(parsed) == [
+            KindAndText(kind: .character, text: "HEDDA"),
+            KindAndText(kind: .dialogue, text: "Is there tea?"),
+            KindAndText(kind: .dialogue, text: ""),
+            KindAndText(kind: .dialogue, text: "There is never any tea."),
+        ])
+        #expect(parsed.map(\.isInDialogue) == [false, true, true, true])
     }
 
     @Test func pageBreakHasNoText() {
@@ -278,6 +316,57 @@ struct FountainWriterTests {
             ParsedElement(kind: .note, text: "[[caption: break]]"),
         ]
         #expect(FountainWriter.write(elements) == "HEDDA\nIs there tea?\n[[caption: break]]\n")
+    }
+
+    @Test func keptBlankLinesAreWrittenAsTwoSpaces() {
+        let elements = [
+            ParsedElement(kind: .character, text: "HEDDA"),
+            ParsedElement(kind: .dialogue, text: "Is there tea?"),
+            ParsedElement(kind: .dialogue, text: ""),
+            ParsedElement(kind: .dialogue, text: "There is never any tea."),
+            ParsedElement(kind: .note, text: "[[A note\n\nthat continues]]"),
+        ]
+        #expect(FountainWriter.write(elements) == """
+        HEDDA
+        Is there tea?
+        \u{20}\u{20}
+        There is never any tea.
+        [[A note
+        \u{20}\u{20}
+        that continues]]
+
+        """)
+    }
+
+    @Test func elementsANoteSpansAreOnConsecutiveLines() {
+        // Built by hand, with no ranges: the writer pairs `[[` with `]]`.
+        let elements = [
+            ParsedElement(kind: .action, text: "She pours. [[is this"),
+            ParsedElement(kind: .note, text: ""),
+            ParsedElement(kind: .action, text: "too slow?]] She sits."),
+            ParsedElement(kind: .action, text: "The kettle boils."),
+        ]
+        let written = FountainWriter.write(elements)
+        #expect(written == "She pours. [[is this\n  \ntoo slow?]] She sits.\n\nThe kettle boils.\n")
+        #expect(kindsAndTexts(FountainParser.elements(from: written)) == kindsAndTexts(elements))
+    }
+
+    @Test func anUnclosedNoteDoesNotJoinElementsBuiltByHand() {
+        let elements = [
+            ParsedElement(kind: .action, text: "A kettle [[boils"),
+            ParsedElement(kind: .action, text: "More."),
+            ParsedElement(kind: .action, text: "Still more."),
+        ]
+        #expect(FountainWriter.write(elements) == "A kettle [[boils\n\nMore.\n\nStill more.\n")
+    }
+
+    @Test func anUnclosedNoteDoesNotJoinParsedElements() {
+        // The parser read `[[` as text, because a blank line came before
+        // `]]`. The writer must keep that blank line.
+        let text = "She pours. [[is this\n\nToo slow?]] She sits.\n"
+        let parsed = FountainParser.elements(from: text)
+        #expect(parsed.allSatisfy { $0.notes.isEmpty })
+        #expect(FountainWriter.write(parsed) == text)
     }
 
     @Test func nothingWritesNothing() {
