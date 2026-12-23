@@ -29,7 +29,8 @@ lines.map(\.element)   // [.sceneHeading, .empty, .character, .dialogue, …]
 `FountainParser.elements(from:)` gives the elements with their text: each
 line's content without the markers that only set its kind (`@`, `!`, `.`,
 `>`, `~`, `#`, `=`), and with consecutive action lines joined into one
-paragraph. A scene heading's number, as in `INT. HOUSE - DAY #1A#`, is taken
+paragraph. Action keeps its leading indentation, with each tab as four
+spaces, as the spec says. A scene heading's number, as in `INT. HOUSE - DAY #1A#`, is taken
 off its text into `sceneNumber`. `FountainParser.outline(from:)` lists the
 scene headings and sections, for a navigator. A character cue's
 dual-dialogue `^` is taken off its text into `isDualDialogue`, which
@@ -122,7 +123,6 @@ does.
 | --- | --- | --- |
 | Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
 | Title page keys and values | Lines are marked as title page but not split into keys and values | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
-| Indentation and tabs in action | Kept in the source, trimmed from `ParsedElement.text` | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 | Escaped emphasis `\*` | FountainUI still shows the text as emphasised | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
 
 ## Editor font

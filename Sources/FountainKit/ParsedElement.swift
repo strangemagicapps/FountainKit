@@ -27,7 +27,9 @@
 /// `(V.O.)` extension, and the brackets of a
 /// parenthetical or display cue. A ``FountainElement/note`` line keeps its
 /// `[[…]]`. Each line is trimmed of surrounding whitespace, so a line kept
-/// blank with two spaces, inside a speech or a note, has empty text.
+/// blank with two spaces, inside a speech or a note, has empty text. Action
+/// is the exception: as the spec says, it keeps its leading spaces and tabs,
+/// so a writer can indent a line, and each leading tab becomes four spaces.
 public struct ParsedElement: Equatable, Sendable {
 
     /// What kind of element this is.
@@ -117,8 +119,11 @@ public extension FountainParser {
             inSpeech = line.element == .character || isInDialogue
             guard line.element != .empty else { continue }
 
-            let content = text[utf16: line.range].trimmed
-            let lineText = removingKindMarker(from: content, kind: line.element)
+            let source = text[utf16: line.range]
+            var lineText = removingKindMarker(from: source.trimmed, kind: line.element)
+            if line.element == .action {
+                lineText = actionIndentation(of: source) + lineText
+            }
 
             // Action lines with no blank between them are one paragraph.
             if line.element == .action, previousWasAction, let last = elements.popLast() {
@@ -153,6 +158,14 @@ public extension FountainParser {
             }
         }
         return elements
+    }
+
+    /// The leading spaces and tabs of an action line, with each tab as four
+    /// spaces, as the spec says.
+    private static func actionIndentation(of line: Substring) -> String {
+        line.prefix { $0 == " " || $0 == "\t" }
+            .map { $0 == "\t" ? "    " : " " }
+            .joined()
     }
 
     /// `first` followed by the notes of `second` that aren't in it already: a

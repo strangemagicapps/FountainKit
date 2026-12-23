@@ -19,7 +19,8 @@
 /// (a character cue and the dialogue, parenthetical, lyric and note lines
 /// under it), between consecutive lyrics outside one, and inside the title
 /// page, where they are on consecutive lines. An action paragraph or a note
-/// of several lines is written as those lines.
+/// of several lines is written as those lines, and action keeps any leading
+/// spaces in its text.
 ///
 /// A note that spans several elements keeps them on consecutive lines, since
 /// a blank line would end it. A blank line inside a note, or a dialogue line
@@ -178,7 +179,11 @@ public enum FountainWriter {
         case .action:
             let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
                 .map(String.init)
-            return forced ? lines.map { "!" + $0 } : lines
+            // The `!` goes after any indentation, which the parser keeps.
+            return forced ? lines.map { line in
+                let indentation = line.prefix { $0 == " " }
+                return indentation + "!" + line.dropFirst(indentation.count)
+            } : lines
         case .lyric:
             return ["~" + text]
         case .section(let level):
