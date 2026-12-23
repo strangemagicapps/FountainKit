@@ -16,7 +16,8 @@
 /// The text is as written, without the markers that only say what kind of
 /// element this is: the `@` that forces a character, `!` for action, `.` for
 /// a scene heading, `>` for a transition, `~` for a lyric, the `#`s of a
-/// section, the `=` of a synopsis and the `>…<` around centred text. The
+/// section, the `=` of a synopsis and the `>…<` around centred text. A
+/// scene heading's number is taken off too, into ``sceneNumber``. The
 /// kind carries that information instead, and ``FountainWriter`` puts a
 /// marker back only where the text would otherwise be read as something
 /// else.
@@ -64,14 +65,20 @@ public struct ParsedElement: Equatable, Sendable {
     /// straight after a cue or another line of its speech joins that speech.
     public let isInDialogue: Bool?
 
+    /// A scene heading's number, such as `1A` for `INT. HOUSE - DAY #1A#`,
+    /// without the `#`s. It is not in ``text``. `nil` for a heading without
+    /// one and for every other kind.
+    public let sceneNumber: String?
+
     public init(kind: FountainElement, text: String,
                 range: Range<Int> = 0..<0, notes: [Note] = [],
-                isInDialogue: Bool? = nil) {
+                isInDialogue: Bool? = nil, sceneNumber: String? = nil) {
         self.kind = kind
         self.text = text
         self.range = range
         self.notes = notes
         self.isInDialogue = isInDialogue
+        self.sceneNumber = sceneNumber
     }
 }
 
@@ -121,6 +128,11 @@ public extension FountainParser {
                                               range: last.range.lowerBound..<line.range.upperBound,
                                               notes: merging(last.notes, line.notes),
                                               isInDialogue: last.isInDialogue))
+            } else if line.element == .sceneHeading {
+                let (heading, number) = splittingSceneNumber(from: lineText[...])
+                elements.append(ParsedElement(kind: .sceneHeading, text: String(heading.trimmed),
+                                              range: line.range, notes: line.notes,
+                                              isInDialogue: isInDialogue, sceneNumber: number))
             } else {
                 elements.append(ParsedElement(kind: line.element, text: lineText,
                                               range: line.range, notes: line.notes,

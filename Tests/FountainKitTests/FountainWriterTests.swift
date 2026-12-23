@@ -14,7 +14,7 @@ import Testing
 /// The fixture files, by name without extension.
 private let fixtures = [
     "title-page", "square-bracket-cues", "notes", "lyrics",
-    "notes-over-lines", "dialogue-continuity",
+    "notes-over-lines", "dialogue-continuity", "scene-numbers",
     "sections", "page-break", "forced-elements", "full-scene",
 ]
 
@@ -54,6 +54,7 @@ struct FountainWriterRoundTripTests {
         #expect(kindsAndTexts(reparsed) == kindsAndTexts(original))
         #expect(reparsed.map(\.isInDialogue) == original.map(\.isInDialogue))
         #expect(reparsed.map { $0.notes.map(\.text) } == original.map { $0.notes.map(\.text) })
+        #expect(reparsed.map(\.sceneNumber) == original.map(\.sceneNumber))
         #expect(speechContents(written) == speechContents(try fixture(name)),
                 "every line stays in the speech it was in")
     }
@@ -80,6 +81,8 @@ struct FountainWriterRoundTripTests {
         #expect(try kinds("page-break").contains(.pageBreak))
         #expect(try kinds("page-break").contains(.centered))
         #expect(try kinds("forced-elements").contains(.transition))
+        #expect(FountainParser.elements(from: try fixture("scene-numbers"))
+                    .compactMap(\.sceneNumber) == ["1", "1A", "I-1-A"])
 
         let notes = FountainParser.elements(from: try fixture("notes-over-lines"))
         #expect(notes.contains { $0.kind == .note && $0.text.contains("\n\n") },
@@ -199,6 +202,13 @@ struct ParsedElementTests {
             KindAndText(kind: .dialogue, text: "There is never any tea."),
         ])
         #expect(parsed.map(\.isInDialogue) == [false, true, true, true])
+    }
+
+    @Test func sceneNumberIsTakenOffTheHeadingText() {
+        let parsed = FountainParser.elements(from: "INT. HOUSE - DAY #1A#\n\nAction.")
+        #expect(parsed[0].text == "INT. HOUSE - DAY")
+        #expect(parsed[0].sceneNumber == "1A")
+        #expect(parsed[1].sceneNumber == nil)
     }
 
     @Test func pageBreakHasNoText() {
@@ -377,6 +387,14 @@ struct FountainWriterTests {
         let written = FountainWriter.write(elements)
         #expect(written == "INT. HOUSE - DAY\n\nMary enters.\n")
         #expect(kindsAndTexts(FountainParser.elements(from: written)) == kindsAndTexts(elements))
+    }
+
+    @Test func sceneNumbersAreWrittenBack() {
+        let elements = [
+            ParsedElement(kind: .sceneHeading, text: "INT. HOUSE - DAY", sceneNumber: "1A"),
+            ParsedElement(kind: .sceneHeading, text: "THE SHED", sceneNumber: "2"),
+        ]
+        #expect(FountainWriter.write(elements) == "INT. HOUSE - DAY #1A#\n\n.THE SHED #2#\n")
     }
 
     @Test func nothingWritesNothing() {

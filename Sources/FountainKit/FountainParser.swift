@@ -215,14 +215,20 @@ public struct OutlineItem: Identifiable, Hashable, Sendable {
 
     /// Character offset (UTF-16) of the heading's first character.
     public let location: Int
-    /// Display title with leading markers (`.` or `#`) stripped.
+    /// Display title with leading markers (`.` or `#`) stripped, and a
+    /// scene's number taken off.
     public let title: String
     public let kind: Kind
 
-    public init(location: Int, title: String, kind: Kind) {
+    /// A scene's number, such as `1A` for `INT. HOUSE - DAY #1A#`, without
+    /// the `#`s. `nil` for a scene without one and for a section.
+    public let sceneNumber: String?
+
+    public init(location: Int, title: String, kind: Kind, sceneNumber: String? = nil) {
         self.location = location
         self.title = title
         self.kind = kind
+        self.sceneNumber = sceneNumber
     }
 
     public var id: Int { location }
@@ -340,10 +346,12 @@ public enum FountainParser {
         for line in parse(text) {
             switch line.element {
             case .sceneHeading:
-                var title = text[utf16: line.range].trimmed
-                if title.hasPrefix(".") { title.removeFirst() }
+                var heading = text[utf16: line.range].trimmed
+                if heading.hasPrefix("."), !heading.hasPrefix("..") { heading.removeFirst() }
+                let (title, number) = splittingSceneNumber(from: heading)
                 items.append(OutlineItem(location: line.range.lowerBound,
-                                         title: String(title), kind: .scene))
+                                         title: String(title.trimmed), kind: .scene,
+                                         sceneNumber: number))
             case .section(let level):
                 let title = text[utf16: line.range].trimmed.drop { $0 == "#" }.trimmed
                 items.append(OutlineItem(location: line.range.lowerBound,
@@ -650,6 +658,19 @@ public enum FountainParser {
     }
 
     // MARK: - Helpers
+
+    /// `heading` without a scene number at its end, and the number without
+    /// its `#`s.
+    ///
+    /// A scene number is wrapped in `#`s and ends the heading, as in
+    /// `INT. HOUSE - DAY #1A#`. It is letters, digits, full stops and
+    /// dashes, such as `1`, `1A`, `A1`, `I-1-A` or `1.`.
+    static func splittingSceneNumber(from heading: Substring) -> (heading: Substring, number: String?) {
+        guard let match = heading.wholeMatch(of: /(.*?)\s*#([A-Za-z0-9.\-]+)#/) else {
+            return (heading, nil)
+        }
+        return (match.1, String(match.2))
+    }
 
     /// `text` without cue extensions in either bracket — `(V.O.)`,
     /// `[CONT'D]`. Shared so that anything reading the speaker's name off a

@@ -31,6 +31,32 @@ struct OutlineTests {
         ])
     }
 
+    @Test(arguments: ["1", "1A", "1a", "A1", "I-1-A", "1.", "110A"])
+    func sceneNumberIsTakenOffTheTitle(number: String) {
+        let outline = FountainParser.outline(from: "INT. HOUSE - DAY #\(number)#")
+        #expect(outline.first?.title == "INT. HOUSE - DAY")
+        #expect(outline.first?.sceneNumber == number)
+    }
+
+    @Test func forcedSceneHeadingWithANumber() {
+        let outline = FountainParser.outline(from: ".A SECRET ROOM #12#")
+        #expect(outline.first?.title == "A SECRET ROOM")
+        #expect(outline.first?.sceneNumber == "12")
+    }
+
+    @Test func onlyAWholeNumberAtTheEndIsASceneNumber() {
+        for heading in ["INT. HOUSE #1# - DAY", "INT. HOUSE - DAY #1 A#", "INT. HOUSE - DAY #1",
+                        "INT. HOUSE - DAY ##"] {
+            let outline = FountainParser.outline(from: heading)
+            #expect(outline.first?.title == heading, "\(heading)")
+            #expect(outline.first?.sceneNumber == nil, "\(heading)")
+        }
+    }
+
+    @Test func sectionsHaveNoSceneNumber() {
+        #expect(FountainParser.outline(from: "# Act One #1#").first?.sceneNumber == nil)
+    }
+
     @Test func forcedSceneHeadingTitleHasPeriodStripped() {
         let outline = FountainParser.outline(from: ".A SECRET ROOM")
         #expect(outline.count == 1)
