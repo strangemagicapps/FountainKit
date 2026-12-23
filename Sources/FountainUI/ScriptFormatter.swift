@@ -287,6 +287,9 @@ struct ScriptFormatter {
     /// per line keeps the toggle state naturally scoped. Markers are left
     /// visible (Fountain editors conventionally show them while editing).
     ///
+    /// A backslash escapes the `*` or `_` straight after it, as the spec
+    /// says, so `\*word\*` is not italic. The backslash stays visible too.
+    ///
     /// Indices stay valid throughout: only attributes are mutated, never the
     /// characters, so an `AttributedString.Index` captured up front keeps
     /// pointing at the same position.
@@ -301,7 +304,15 @@ struct ScriptFormatter {
         var i = lineRange.lowerBound
         while i < lineRange.upperBound {
             let c = chars[i]
-            if c == "*" {
+            if c == "\\" {
+                // Skip the marker this escapes, if there is one.
+                let next = chars.index(after: i)
+                if next < lineRange.upperBound, chars[next] == "*" || chars[next] == "_" {
+                    i = chars.index(after: next)
+                } else {
+                    i = next
+                }
+            } else if c == "*" {
                 // Count the run of consecutive stars.
                 var run = 0
                 var j = i

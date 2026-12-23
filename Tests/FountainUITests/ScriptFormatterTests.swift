@@ -192,6 +192,39 @@ struct ScriptFormatterTests {
         #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
     }
 
+    @Test func escapedMarkersAreNotEmphasis() {
+        let text = #"Not \*italic\*, not \*\*bold\*\*, not \_underlined\_."# + "\n"
+        let (attr, _) = formatted(text)
+        for word in ["italic", "bold", "underlined"] {
+            let idx = index(of: word, in: text, attr)
+            let traits = font(attr, at: idx)?.fontDescriptor.symbolicTraits
+            #expect(traits?.contains(.italic) == false, "\(word)")
+            #expect(traits?.contains(.bold) == false, "\(word)")
+            #expect(attributes(attr, at: idx)?.appKit.underlineStyle == nil, "\(word)")
+        }
+        #expect(String(attr.characters) == text, "the backslashes stay visible")
+    }
+
+    @Test func anEscapedMarkerBesideARealOne() {
+        // `\*` inside real emphasis is a literal star; it doesn't close it.
+        let text = #"*a \* star* and \*plain\*"# + "\n"
+        let (attr, _) = formatted(text)
+        func isItalic(_ needle: String) -> Bool? {
+            font(attr, at: index(of: needle, in: text, attr))?
+                .fontDescriptor.symbolicTraits.contains(.italic)
+        }
+        #expect(isItalic("a ") == true)
+        #expect(isItalic("star") == true)
+        #expect(isItalic("plain") == false)
+    }
+
+    @Test func aBackslashBeforeOtherTextIsJustText() {
+        let text = #"A \ path *and italic*"# + "\n"
+        let (attr, _) = formatted(text)
+        let f = font(attr, at: index(of: "and italic", in: text, attr))
+        #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+    }
+
     @Test func emphasisMarkersStayVisible() {
         // Fountain shows emphasis markers while editing — they must survive styling.
         let text = "INT. HOUSE - DAY\n\nMARY\nIt's a *long* _slow_ day.\n"

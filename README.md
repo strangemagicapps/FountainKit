@@ -122,8 +122,7 @@ does.
 | Spec feature | What FountainKit does now | Issue |
 | --- | --- | --- |
 | Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
-| Title page keys and values | Lines are marked as title page but not split into keys and values | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
-| Escaped emphasis `\*` | FountainUI still shows the text as emphasised | [#31](https://github.com/strangemagicapps/FountainKit/issues/31) |
+| Title page keys and values | Lines are marked as title page but not split into keys and values | [#32](https://github.com/strangemagicapps/FountainKit/issues/32) |
 
 ## Editor font
 
