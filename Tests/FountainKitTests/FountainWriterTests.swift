@@ -14,7 +14,7 @@ import Testing
 /// The fixture files, by name without extension.
 private let fixtures = [
     "title-page", "square-bracket-cues", "notes", "lyrics",
-    "notes-over-lines", "dialogue-continuity", "scene-numbers",
+    "notes-over-lines", "dialogue-continuity", "scene-numbers", "action-indentation",
     "sections", "page-break", "forced-elements", "full-scene",
 ]
 
@@ -84,6 +84,8 @@ struct FountainWriterRoundTripTests {
         #expect(try kinds("forced-elements").contains(.transition))
         #expect(FountainParser.elements(from: try fixture("forced-elements"))
                     .contains(where: \.isDualDialogue))
+        #expect(FountainParser.elements(from: try fixture("action-indentation"))
+                    .contains { $0.kind == .action && $0.text.contains("\n    two") })
         #expect(FountainParser.elements(from: try fixture("scene-numbers"))
                     .compactMap(\.sceneNumber) == ["1", "1A", "I-1-A"])
 
@@ -226,6 +228,22 @@ struct ParsedElementTests {
         let parsed = FountainParser.elements(from: "She shrugs ^\n\nHEDDA\nWhy ^")
         #expect(parsed.map(\.text) == ["She shrugs ^", "HEDDA", "Why ^"])
         #expect(parsed.allSatisfy { !$0.isDualDialogue })
+    }
+
+    @Test func actionKeepsItsIndentationWithTabsAsFourSpaces() {
+        let text = "The list\n  one\n\ttwo\n\t three   \n"
+        #expect(elements(text) == [
+            KindAndText(kind: .action, text: "The list\n  one\n    two\n     three"),
+        ])
+    }
+
+    @Test func forcedActionKeepsItsIndentation() {
+        #expect(elements("  !BURN IT") == [KindAndText(kind: .action, text: "  BURN IT")])
+    }
+
+    @Test func onlyActionKeepsIndentation() {
+        let text = "  INT. HOUSE - DAY\n\n  HEDDA\n  Is there tea?\n"
+        #expect(elements(text).map(\.text) == ["INT. HOUSE - DAY", "HEDDA", "Is there tea?"])
     }
 
     @Test func pageBreakHasNoText() {
@@ -425,6 +443,19 @@ struct FountainWriterTests {
         #expect(written == "BRACK\nMe too.\n\n@mr brack ^\nAnd me.\n")
         #expect(FountainParser.elements(from: written).map(\.isDualDialogue)
                 == [false, false, true, false])
+    }
+
+    @Test func indentedActionIsWrittenWithItsSpaces() {
+        let elements = [
+            ParsedElement(kind: .action, text: "The list\n    one"),
+            ParsedElement(kind: .action, text: "    BURN IT\nNow."),
+        ]
+        let written = FountainWriter.write(elements)
+        // The second starts with a line in capitals with text below it, so it
+        // would read as a cue and dialogue without `!`, which goes after the
+        // indentation.
+        #expect(written == "The list\n    one\n\n    !BURN IT\n!Now.\n")
+        #expect(kindsAndTexts(FountainParser.elements(from: written)) == kindsAndTexts(elements))
     }
 
     @Test func nothingWritesNothing() {
