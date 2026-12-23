@@ -148,6 +148,19 @@ struct ScriptFormatterTests {
         #expect(stagePlay.characterLeft == screenplay.characterLeft)
     }
 
+    @Test func aNoteOverSeveralLinesIsMutedOnEveryLine() {
+        // The note closes on a page-break line, whose own colour must not
+        // paint over the end of the note.
+        let text = "She pours. [[is this\ntoo slow?]] ===\n"
+        let (attr, _) = formatted(text)
+        func color(of needle: String) -> NSColor? {
+            attributes(attr, at: index(of: needle, in: text, attr))?.appKit.foregroundColor
+        }
+        #expect(color(of: "is this") == NSColor.secondaryLabelColor)
+        #expect(color(of: "too slow?") == NSColor.secondaryLabelColor)
+        #expect(color(of: "===") == NSColor.tertiaryLabelColor)
+    }
+
     @Test func sceneHeadingIsBold() {
         let text = "INT. HOUSE - DAY\n\nAction.\n"
         let (attr, _) = formatted(text)

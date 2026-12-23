@@ -135,16 +135,18 @@ struct ScriptFormatter {
             default:
                 applyEmphasis(in: &attr, lineRange: range)
             }
+        }
 
-            // Mute notes inside another line the way a note line is muted, so
-            // `Hello. [[a note]]` doesn't read as one line of dialogue. They are
-            // never surtitled, so they also dim with the highlight.
-            if line.element != .note {
-                for note in line.notes {
-                    guard let noteRange = self.range(of: note.range, in: attr) else { continue }
-                    attr[noteRange].appKit.foregroundColor = highlightsSurtitledLines
-                        ? dimmed(Self.noteColor) : Self.noteColor
-                }
+        // Mute notes inside another line the way a note line is muted, so
+        // `Hello. [[a note]]` doesn't read as one line of dialogue. They are
+        // never surtitled, so they also dim with the highlight. This is a pass
+        // of its own, after every line is styled, because a note can run on
+        // over later lines, whose own colour would otherwise paint over it.
+        let noteColor = highlightsSurtitledLines ? dimmed(Self.noteColor) : Self.noteColor
+        for line in lines {
+            for note in line.notes {
+                guard let noteRange = range(of: note.range, in: attr) else { continue }
+                attr[noteRange].appKit.foregroundColor = noteColor
             }
         }
 

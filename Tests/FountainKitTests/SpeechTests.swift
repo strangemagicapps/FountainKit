@@ -87,6 +87,33 @@ struct SpeechTests {
                 == ["Is there tea?", "(she pauses)", "There is never any tea."])
     }
 
+    @Test("A line spoken after a sung one is still the same speech")
+    func dialogueAfterALyricStaysInTheSpeech() {
+        let text = """
+        HEDDA
+        ~I sing
+        Then I speak.
+        """
+        #expect(speakers(text) == ["HEDDA"])
+        #expect(lines(text, speech: 0) == ["~I sing", "Then I speak."])
+    }
+
+    @Test("Two spaces keep a blank line inside a speech")
+    func keptBlankLineStaysInTheSpeech() {
+        let text = "HEDDA\nIs there tea?\n  \nThere is never any tea.\n"
+        let speeches = FountainParser.speeches(from: text)
+        #expect(speeches.count == 1)
+        #expect(lines(text, speech: 0) == ["Is there tea?", "", "There is never any tea."])
+        #expect(speeches[0].spokenLines.count == 3, "the kept blank is a dialogue line")
+    }
+
+    @Test("A note over several lines stays in the speech")
+    func noteOverSeveralLinesStaysInTheSpeech() {
+        let text = "HEDDA\nIs there tea?\n[[a note\nover two lines]]\nThere is never any tea.\n"
+        #expect(lines(text, speech: 0)
+                == ["Is there tea?", "[[a note", "over two lines]]", "There is never any tea."])
+    }
+
     @Test("A sung line belongs to whoever sings it")
     func lyricsBelongToTheSpeech() {
         // Lyric is surtitled and spoken aloud, so leaving it out would give a

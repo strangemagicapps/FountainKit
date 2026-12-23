@@ -310,13 +310,119 @@ struct FountainParserTests {
         #expect(line.notes.isEmpty)
     }
 
-    @Test func notesDoNotSpanLines() {
-        // Multi-line notes are not supported yet: a note must open and close
-        // on the same line.
-        let text = "[[first part\nsecond part]]"
+    @Test func noteOverSeveralLines() throws {
+        let text = "[[A note\nthat continues]]\n"
         let parsed = FountainParser.parse(text)
-        #expect(!parsed.map(\.element).contains(.note))
+        #expect(parsed.map(\.element) == [.note, .note])
+        #expect(parsed[0].notes.map(\.text) == ["A note\nthat continues"])
+        #expect(noteSources(parsed[0], in: text) == ["[[A note\nthat continues]]"])
+        #expect(parsed[1].notes == parsed[0].notes, "a note is on every line it touches")
+    }
+
+    @Test func twoSpacesKeepABlankLineInANote() throws {
+        let text = "[[First\n  \nthird]]\nAction."
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.note, .note, .note, .action])
+        #expect(parsed[0].notes.map(\.text) == ["First\n\nthird"])
+    }
+
+    @Test func aBlankLineEndsAnUnclosedNote() {
+        // While a note is being typed, nothing below the paragraph changes,
+        // and the paragraph changes only once `]]` is typed before a blank line.
+        let text = "[[A note being typed\nAction.\n\nMore action.]]"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.action, .action, .empty, .action])
         #expect(parsed.allSatisfy { $0.notes.isEmpty })
+    }
+
+    @Test func noteOpeningAndClosingPartwayThroughLines() {
+        let text = "HEDDA\nIs there tea? [[check\n  \nthis]] There is never any tea.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.character, .dialogue, .note, .dialogue])
+        #expect(noteSources(parsed[1], in: text) == ["[[check\n  \nthis]]"])
+        #expect(parsed[1].notes.map(\.text) == ["check\n\nthis"])
+        #expect(parsed[2].notes == parsed[1].notes)
+        #expect(parsed[3].notes == parsed[1].notes)
+    }
+
+    @Test func aLinesNotesCanBeStrippedFromItAlone() {
+        // A host that captions each line must be able to remove the notes
+        // using only that line's notes, clamped to the line.
+        let text = "HEDDA\nIs there tea? [[check\nwith props]] There is never any tea.\n"
+        let parsed = FountainParser.parse(text)
+        func withoutNotes(_ line: ParsedLine) -> String {
+            var kept = text[utf16: line.range]
+            for note in line.notes.reversed() {
+                let start = max(note.range.lowerBound, line.range.lowerBound) - line.range.lowerBound
+                let end = min(note.range.upperBound, line.range.upperBound) - line.range.lowerBound
+                let utf16 = kept.utf16
+                let from = utf16.index(utf16.startIndex, offsetBy: start)
+                let to = utf16.index(utf16.startIndex, offsetBy: end)
+                kept.removeSubrange(from..<to)
+            }
+            return String(kept.trimmed)
+        }
+        #expect(withoutNotes(parsed[1]) == "Is there tea?")
+        #expect(withoutNotes(parsed[2]) == "There is never any tea.")
+    }
+
+    @Test func noteOverSeveralLinesWithCRLF() {
+        let text = "[[A note\r\nthat continues]]\r\nAction.\r\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.note, .note, .action])
+        #expect(parsed[0].notes.map(\.text) == ["A note\nthat continues"])
+        #expect(noteSources(parsed[0], in: text) == ["[[A note\r\nthat continues]]"])
+    }
+
+    @Test func aLineAfterANoteOverSeveralLinesIsNotAfterABlankLine() {
+        // A note line is not blank, so the heading below needs its own blank line.
+        #expect(elements("[[a\nb]]\nINT. HOUSE - DAY") == [.note, .note, .action])
+    }
+
+    // MARK: - Dialogue continuity
+
+    @Test func twoSpacesKeepABlankLineInDialogue() {
+        let text = "HEDDA\nIs there tea?\n  \nThere is never any tea.\n"
+        #expect(elements(text) == [.character, .dialogue, .dialogue, .dialogue])
+    }
+
+    @Test func onlyExactlyTwoSpacesKeepTheSpeechGoing() {
+        // A stray space, a tab or three spaces on a separating line still end
+        // the speech, as an empty line does.
+        for blank in [" ", "\t", "   ", ""] {
+            let text = "HEDDA\nIs there tea?\n\(blank)\nThere is never any tea.\n"
+            #expect(elements(text) == [.character, .dialogue, .empty, .action],
+                    "\(blank.debugDescription)")
+        }
+    }
+
+    @Test func twoSpacesOutsideDialogueAreABlankLine() {
+        #expect(elements("Action.\n  \nMore action.") == [.action, .empty, .action])
+    }
+
+    @Test func aLineAfterAKeptBlankIsNotAfterABlankLine() {
+        // A scene heading or transition needs a blank line before it. A kept
+        // blank isn't one, so these stay dialogue.
+        let text = "HEDDA\nWhere?\n  \nInt. the kitchen, I mean.\n  \nCUT TO:\n\nAction."
+        #expect(elements(text) == [.character, .dialogue, .dialogue, .dialogue,
+                                   .dialogue, .dialogue, .empty, .action])
+    }
+
+    @Test func lyricsKeepTheDialogueBlockGoing() {
+        let text = """
+        HEDDA
+        ~I sing
+        Then I speak.
+        """
+        #expect(elements(text) == [.character, .lyric, .dialogue])
+    }
+
+    @Test func aLyricOutsideDialogueDoesNotStartOne() {
+        let text = """
+        ~I sing
+        Then I speak.
+        """
+        #expect(elements(text) == [.lyric, .action])
     }
 
     @Test func onlyDialogueAndLyricsAreSpokenAloud() {
