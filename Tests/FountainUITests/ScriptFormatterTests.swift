@@ -16,10 +16,12 @@ import AppKit
 struct ScriptFormatterTests {
 
     private func formatted(_ text: String,
+                           layout: ScriptLayout = .screenplay,
                            highlightingSurtitled: Bool = false)
         -> (attr: AttributedString, fmt: ScriptFormatter) {
         let font = ScriptFormatter.scriptFont(size: 13)
-        let fmt = ScriptFormatter(baseFont: font, highlightsSurtitledLines: highlightingSurtitled)
+        let fmt = ScriptFormatter(baseFont: font, layout: layout,
+                                  highlightsSurtitledLines: highlightingSurtitled)
         return (fmt.attributedString(for: text), fmt)
     }
 
@@ -99,6 +101,42 @@ struct ScriptFormatterTests {
         let (attr, fmt) = formatted(text)
         let idx = index(of: "Hello.", in: text, attr)
         #expect(paragraphStyle(attr, at: idx)?.firstLineHeadIndent == 10 * fmt.charWidth)
+    }
+
+    @Test(arguments: [
+        (ScriptLayout.screenplay, CGFloat(10), CGFloat(45)),
+        (ScriptLayout.stagePlay, CGFloat(10), CGFloat(60)),
+    ])
+    func longDialogueUsesTheLayoutsColumns(layout: ScriptLayout,
+                                           left: CGFloat, right: CGFloat) {
+        // A line of verse longer than 50 characters: it wraps in either layout,
+        // so the paragraph's indents must hold on every line, not only the first.
+        let line = "Is this a dagger which I see before me, the handle toward my hand?"
+        let text = "INT. CASTLE - NIGHT\n\nMACBETH\n\(line)\n"
+        let (attr, fmt) = formatted(text, layout: layout)
+        let style = paragraphStyle(attr, at: index(of: line, in: text, attr))
+        #expect(style?.firstLineHeadIndent == left * fmt.charWidth)
+        #expect(style?.headIndent == left * fmt.charWidth)
+        #expect(style?.tailIndent == right * fmt.charWidth)
+    }
+
+    @Test(arguments: [
+        (ScriptLayout.screenplay, CGFloat(16), CGFloat(45)),
+        (ScriptLayout.stagePlay, CGFloat(10), CGFloat(55)),
+    ])
+    func parentheticalUsesTheLayoutsColumns(layout: ScriptLayout,
+                                            left: CGFloat, right: CGFloat) {
+        let text = "INT. CASTLE - NIGHT\n\nMACBETH\n(aside)\nWhat a night.\n"
+        let (attr, fmt) = formatted(text, layout: layout)
+        let style = paragraphStyle(attr, at: index(of: "(aside)", in: text, attr))
+        #expect(style?.headIndent == left * fmt.charWidth)
+        #expect(style?.tailIndent == right * fmt.charWidth)
+    }
+
+    @Test func stagePlayKeepsTheScreenplaysOtherColumns() {
+        let screenplay = ScriptLayout.screenplay, stagePlay = ScriptLayout.stagePlay
+        #expect(stagePlay.actionRight == screenplay.actionRight)
+        #expect(stagePlay.characterLeft == screenplay.characterLeft)
     }
 
     @Test func sceneHeadingIsBold() {
