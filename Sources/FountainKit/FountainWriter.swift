@@ -168,7 +168,8 @@ public enum FountainWriter {
         let text = element.text
         switch element.kind {
         case .sceneHeading:
-            return [forced ? "." + text : text]
+            let heading = element.sceneNumber.map { "\(text) #\($0)#" } ?? text
+            return [forced ? "." + heading : heading]
         case .character:
             return [forced ? "@" + text : text]
         case .transition:

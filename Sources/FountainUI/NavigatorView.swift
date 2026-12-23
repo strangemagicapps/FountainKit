@@ -73,6 +73,11 @@ public struct NavigatorView: View {
                     .font((item.isScene || isCurrent) ? .callout.weight(.semibold) : .callout)
                     .foregroundStyle(item.isScene || isCurrent ? .primary : .secondary)
                 Spacer(minLength: 0)
+                if let number = item.sceneNumber {
+                    Text(number)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.leading, CGFloat(item.indentLevel) * 14)
             .contentShape(Rectangle())
