@@ -38,14 +38,23 @@ struct ScriptFormatterTests {
         attr[idx..<attr.endIndex].runs.first?.attributes
     }
 
+    /// `container`'s AppKit attributes as a `[Key: Any]` dictionary.
+    ///
+    /// `NSFont` and `NSParagraphStyle` are not `Sendable`, so the typed
+    /// `.appKit.font` / `.appKit.paragraphStyle` accessors warn under Swift 6.
+    /// Read through the dictionary, as `ScriptFormatter` does, to avoid that.
+    private func appKitAttributes(_ container: AttributeContainer) -> [NSAttributedString.Key: Any] {
+        (try? Dictionary(container, including: \.appKit)) ?? [:]
+    }
+
     private func paragraphStyle(_ attr: AttributedString,
                                 at idx: AttributedString.Index) -> NSParagraphStyle? {
-        attributes(attr, at: idx)?.appKit.paragraphStyle
+        attributes(attr, at: idx).flatMap { appKitAttributes($0)[.paragraphStyle] as? NSParagraphStyle }
     }
 
     private func font(_ attr: AttributedString,
                       at idx: AttributedString.Index) -> NSFont? {
-        attributes(attr, at: idx)?.appKit.font
+        attributes(attr, at: idx).flatMap { appKitAttributes($0)[.font] as? NSFont }
     }
 
     /// The resolved opacity of the foreground colour at `idx`.
@@ -256,7 +265,7 @@ struct ScriptFormatterTests {
         let (attr, _) = formatted(text)
         var allFixedPitch = true
         for run in attr.runs {
-            guard let f = run.attributes.appKit.font else { continue }
+            guard let f = appKitAttributes(run.attributes)[.font] as? NSFont else { continue }
             if !f.fontDescriptor.symbolicTraits.contains(.monoSpace) {
                 // Courier reports fixed pitch via the trait; tolerate fonts that
                 // don't set it by also accepting equal advance widths.
