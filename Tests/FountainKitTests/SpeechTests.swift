@@ -175,6 +175,14 @@ struct SpeechTests {
         #expect(speeches.map(\.speaker) == ["BRACK", "HEDDA"])
     }
 
+    @Test("A boneyard inside a speech is left out of it, and doesn't end it")
+    func boneyardInsideASpeech() {
+        let text = "HEDDA /* was LOVBORG */\nIs there tea?\n/*\nBRACK\nNo.\n*/\nThere is never any tea.\n"
+        let speeches = FountainParser.speeches(from: text)
+        #expect(speeches.map(\.speaker) == ["HEDDA"])
+        #expect(lines(text, speech: 0) == ["Is there tea?", "There is never any tea."])
+    }
+
     @Test("A cue with nothing under it is still a speech")
     func cueWithoutDialogue() {
         // Mid-typing: the writer has named a speaker and not yet written the

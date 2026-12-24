@@ -15,6 +15,7 @@ import Testing
 private let fixtures = [
     "title-page", "square-bracket-cues", "notes", "lyrics",
     "notes-over-lines", "dialogue-continuity", "scene-numbers", "action-indentation",
+    "boneyard",
     "sections", "page-break", "forced-elements", "full-scene",
 ]
 
@@ -37,10 +38,12 @@ private func kindsAndTexts(_ elements: [ParsedElement]) -> [KindAndText] {
     elements.map { KindAndText(kind: $0.kind, text: $0.text) }
 }
 
-/// Each speech as its speaker and the text of its lines, for comparing.
+/// Each speech as its speaker and the visible text of its lines, for comparing.
 private func speechContents(_ text: String) -> [[String]] {
     FountainParser.speeches(from: text).map { speech in
-        [speech.speaker] + speech.lines.map { String(text[utf16: $0.range].trimmed) }
+        [speech.speaker] + speech.lines.map {
+            String(FountainParser.visibleText(of: $0, in: text).trimmed)
+        }
     }
 }
 
@@ -84,6 +87,10 @@ struct FountainWriterRoundTripTests {
         #expect(try kinds("forced-elements").contains(.transition))
         #expect(FountainParser.elements(from: try fixture("forced-elements"))
                     .contains(where: \.isDualDialogue))
+        let boneyard = FountainParser.parse(try fixture("boneyard")).map(\.element)
+        #expect(boneyard.contains(.boneyard))
+        #expect(!FountainWriter.write(FountainParser.elements(from: try fixture("boneyard")))
+                    .contains("cut"), "hidden text is not written")
         #expect(FountainParser.elements(from: try fixture("action-indentation"))
                     .contains { $0.kind == .action && $0.text.contains("\n    two") })
         #expect(FountainParser.elements(from: try fixture("scene-numbers"))
@@ -244,6 +251,32 @@ struct ParsedElementTests {
     @Test func onlyActionKeepsIndentation() {
         let text = "  INT. HOUSE - DAY\n\n  HEDDA\n  Is there tea?\n"
         #expect(elements(text).map(\.text) == ["INT. HOUSE - DAY", "HEDDA", "Is there tea?"])
+    }
+
+    @Test func hiddenTextIsLeftOutOfElements() {
+        let text = """
+        Hedda waits. /* She paces. */ The clock ticks.
+        /*
+
+        INT. GARDEN - NIGHT
+
+        */
+        She sits.
+
+        HEDDA /* was LOVBORG */
+        Is there tea?
+        /*
+        BRACK
+        */
+        There is never any tea.
+        """
+        #expect(elements(text) == [
+            KindAndText(kind: .action, text: "Hedda waits.  The clock ticks.\nShe sits."),
+            KindAndText(kind: .character, text: "HEDDA"),
+            KindAndText(kind: .dialogue, text: "Is there tea?"),
+            KindAndText(kind: .dialogue, text: "There is never any tea."),
+        ])
+        #expect(FountainParser.outline(from: text).isEmpty, "a hidden heading is not in the outline")
     }
 
     @Test func pageBreakHasNoText() {

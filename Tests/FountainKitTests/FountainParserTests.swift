@@ -415,6 +415,134 @@ struct FountainParserTests {
         #expect(elements("[[a\nb]]\nINT. HOUSE - DAY") == [.note, .note, .action])
     }
 
+    // MARK: - Boneyard
+
+    /// The source text of each of a line's boneyard ranges.
+    private func boneyardSources(_ line: ParsedLine, in text: String) -> [String] {
+        line.boneyardRanges.map { String(text[utf16: $0]) }
+    }
+
+    @Test func boneyardInsideASpeechHidesItsLines() {
+        let text = "HEDDA\nIs there tea?\n/*\nBRACK\nNo.\n*/\nThere is never any tea.\n"
+        #expect(elements(text) == [.character, .dialogue, .boneyard, .boneyard,
+                                   .boneyard, .boneyard, .dialogue],
+                "hidden lines neither end the speech nor start one")
+    }
+
+    @Test func boneyardInsideALine() {
+        let text = "HEDDA\nHello /* cut */ there.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.character, .dialogue])
+        #expect(boneyardSources(parsed[1], in: text) == ["/* cut */"])
+    }
+
+    @Test func boneyardAcrossBlankLines() {
+        let text = "Action one.\n/*\n\nINT. GARDEN - NIGHT\n\n*/\nAction two.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.action, .boneyard, .boneyard, .boneyard,
+                                           .boneyard, .boneyard, .action])
+        #expect(boneyardSources(parsed[1], in: text) == ["/*"])
+        #expect(parsed[2].boneyardRanges.isEmpty, "an empty line has nothing to hide")
+        #expect(boneyardSources(parsed[3], in: text) == ["INT. GARDEN - NIGHT"])
+        #expect(boneyardSources(parsed[5], in: text) == ["*/"])
+    }
+
+    @Test func aHiddenCueIsNotACue() {
+        #expect(elements("/* COSMO\nHello.\n*/") == [.boneyard, .boneyard, .boneyard])
+    }
+
+    @Test func anUnclosedBoneyardIsOrdinaryText() {
+        let text = "/* not hidden\n\nHEDDA\nHi.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.action, .empty, .character, .dialogue])
+        #expect(parsed.allSatisfy { $0.boneyardRanges.isEmpty })
+    }
+
+    @Test func theSlashOfTheOpeningDoesNotClose() {
+        #expect(elements("/*/ still open") == [.action])
+        #expect(elements("/*/ closed */") == [.boneyard])
+    }
+
+    @Test func linesAroundABoneyardAreReadAsThoughItWerentThere() {
+        // The heading has a blank line before it once the hidden line goes,
+        // and one after it.
+        let text = "Action.\n\n/* old heading */\nINT. HOUSE - DAY\n/* x */\n\nMore action."
+        #expect(elements(text) == [.action, .empty, .boneyard, .sceneHeading,
+                                   .boneyard, .empty, .action])
+        // Two spaces and a boneyard: nothing visible but spaces, so hidden.
+        #expect(elements("HEDDA\nHi.\n  /* x */\nMore.")
+                == [.character, .dialogue, .boneyard, .dialogue])
+    }
+
+    @Test func aNoteInsideABoneyardIsHidden() {
+        let parsed = FountainParser.parse("/* [[a note]] */")
+        #expect(parsed.map(\.element) == [.boneyard])
+        #expect(parsed[0].notes.isEmpty)
+    }
+
+    @Test func aBoneyardInsideANoteIsNotPartOfItsText() {
+        let parsed = FountainParser.parse("[[a /* b */ c]]")
+        #expect(parsed.map(\.element) == [.note])
+        #expect(parsed[0].notes.map(\.text) == ["a  c"])
+    }
+
+    @Test func noteAndBoneyardSideBySide() {
+        for text in ["[[n]]/* x */", "/* x */[[n]]"] {
+            let line = FountainParser.parse(text)[0]
+            #expect(line.element == .note, "\(text)")
+            #expect(noteSources(line, in: text) == ["[[n]]"], "\(text)")
+            #expect(boneyardSources(line, in: text) == ["/* x */"], "\(text)")
+        }
+    }
+
+    @Test func boneyardRangesWithCRLFAndWideCharacters() {
+        let text = "🫖 Tea. /* 🍵 */\r\nMore.\r\n"
+        let parsed = FountainParser.parse(text)
+        #expect(boneyardSources(parsed[0], in: text) == ["/* 🍵 */"])
+        #expect(parsed.map(\.element) == [.action, .action])
+    }
+
+    @Test func aBoneyardAboveTheTitlePage() {
+        let text = "/* draft 3 */\nTitle: Hedda\nAuthor: Ibsen\n\nAction."
+        #expect(elements(text) == [.boneyard, .titlePage, .titlePage, .empty, .action])
+    }
+
+    @Test func boneyardOpeningAndClosingPartwayThroughLines() {
+        let text = "HEDDA\nHello /* cut\nall of this\nmore */ there.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(parsed.map(\.element) == [.character, .dialogue, .boneyard, .dialogue])
+        #expect(boneyardSources(parsed[1], in: text) == ["/* cut"])
+        #expect(boneyardSources(parsed[3], in: text) == ["more */"])
+        #expect(FountainParser.elements(from: text).map(\.text) == ["HEDDA", "Hello", "there."])
+    }
+
+    @Test func aLinesHiddenTextAndNotesCanBeStrippedFromItAlone() {
+        // A host that captions each line removes its notes and boneyards
+        // using only that line's ranges, merged since they can overlap.
+        func stripped(_ line: ParsedLine, in text: String) -> String {
+            let clamped = (line.notes.map(\.range) + line.boneyardRanges).map {
+                max($0.lowerBound, line.range.lowerBound)..<min($0.upperBound, line.range.upperBound)
+            }.sorted { $0.lowerBound < $1.lowerBound }
+            var kept = ""
+            var position = line.range.lowerBound
+            for range in clamped where range.upperBound > position {
+                kept += text[utf16: position..<max(position, range.lowerBound)]
+                position = range.upperBound
+            }
+            kept += text[utf16: position..<line.range.upperBound]
+            return String(kept.trimmed)
+        }
+        let text = "HEDDA\nIs there [[a /* b */ c]] tea? /* louder\nstill */ Never.\n"
+        let parsed = FountainParser.parse(text)
+        #expect(stripped(parsed[1], in: text) == "Is there  tea?")
+        #expect(stripped(parsed[2], in: text) == "Never.")
+    }
+
+    @Test func aHiddenLineInTheTitlePageDoesNotEndIt() {
+        let text = "Title: Hedda\n/* Draft: 3 */\nAuthor: Ibsen\n\nAction."
+        #expect(elements(text) == [.titlePage, .boneyard, .titlePage, .empty, .action])
+    }
+
     // MARK: - Dialogue continuity
 
     @Test func twoSpacesKeepABlankLineInDialogue() {
@@ -466,7 +594,7 @@ struct FountainParserTests {
         let silent: [FountainElement] = [
             .empty, .titlePage, .sceneHeading, .action, .character,
             .parenthetical, .cue, .transition, .centered, .section(level: 1),
-            .synopsis, .pageBreak, .note,
+            .synopsis, .pageBreak, .note, .boneyard,
         ]
         let allSpoken = spoken.allSatisfy { $0.isSpokenAloud }
         let noneSilent = silent.contains { $0.isSpokenAloud }
@@ -480,7 +608,7 @@ struct FountainParserTests {
         let notSurtitled: [FountainElement] = [
             .empty, .titlePage, .sceneHeading, .action, .character,
             .parenthetical, .transition, .centered, .section(level: 1),
-            .synopsis, .pageBreak, .note,
+            .synopsis, .pageBreak, .note, .boneyard,
         ]
         #expect(surtitled.allSatisfy { $0.isSurtitled })
         #expect(notSurtitled.contains { $0.isSurtitled } == false)
@@ -492,6 +620,7 @@ struct FountainParserTests {
         let labelled: [(FountainElement, String)] = [
             (.titlePage, "Title"),
             (.note, "Note"),
+            (.boneyard, "Boneyard"),
             (.sceneHeading, "Scene"),
             (.action, "Action"),
             (.character, "Character"),

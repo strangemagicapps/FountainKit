@@ -57,6 +57,11 @@ struct OutlineTests {
         #expect(FountainParser.outline(from: "# Act One #1#").first?.sceneNumber == nil)
     }
 
+    @Test func hiddenTextIsLeftOutOfTitles() {
+        let outline = FountainParser.outline(from: "INT. HOUSE - DAY /* or NIGHT? */\n\n# Act /* One */ Two")
+        #expect(outline.map(\.title) == ["INT. HOUSE - DAY", "Act  Two"])
+    }
+
     @Test func forcedSceneHeadingTitleHasPeriodStripped() {
         let outline = FountainParser.outline(from: ".A SECRET ROOM")
         #expect(outline.count == 1)

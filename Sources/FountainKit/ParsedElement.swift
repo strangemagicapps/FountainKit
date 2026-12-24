@@ -23,6 +23,10 @@
 /// marker back only where the text would otherwise be read as something
 /// else.
 ///
+/// Text in a boneyard, `/* … */`, is left out: a line wholly inside one is
+/// not an element, and the hidden part of any other line is not in its
+/// text, so `Hello /* cut */ there.` has the text `Hello  there.`.
+///
 /// Everything else is kept exactly: emphasis, inline `[[notes]]`, a cue's
 /// `(V.O.)` extension, and the brackets of a
 /// parenthetical or display cue. A ``FountainElement/note`` line keeps its
@@ -50,6 +54,7 @@ public struct ParsedElement: Equatable, Sendable {
 
     /// UTF-16 offsets of the element's lines in the source, terminators
     /// included. `0..<0` for an element built by hand rather than parsed.
+    /// For action merged across a boneyard, this covers the hidden lines too.
     public let range: Range<Int>
 
     /// The notes in the element's text, in order, each once. They stay in
@@ -112,6 +117,9 @@ public extension FountainParser {
         var inSpeech = false
 
         for line in parsed {
+            // A line wholly in a boneyard is read as though it weren't there:
+            // it changes nothing, so action on either side is one paragraph.
+            guard line.element != .boneyard else { continue }
             defer { previousWasAction = line.element == .action }
             // Whether the line starts inside a note that opened on an earlier line.
             let continuesNote = line.notes.contains { $0.range.lowerBound < line.range.lowerBound }
@@ -119,7 +127,8 @@ public extension FountainParser {
             inSpeech = line.element == .character || isInDialogue
             guard line.element != .empty else { continue }
 
-            let source = text[utf16: line.range]
+            // Hidden text is never part of an element.
+            let source = visibleText(of: line, in: text)[...]
             var lineText = removingKindMarker(from: source.trimmed, kind: line.element)
             if line.element == .action {
                 lineText = actionIndentation(of: source) + lineText
@@ -198,7 +207,7 @@ public extension FountainParser {
             if text.hasSuffix("<") { text.removeLast() }
         case .pageBreak:
             text = ""
-        case .empty, .titlePage, .dialogue, .parenthetical, .cue, .note:
+        case .empty, .titlePage, .dialogue, .parenthetical, .cue, .note, .boneyard:
             break
         }
         return String(text.trimmed)

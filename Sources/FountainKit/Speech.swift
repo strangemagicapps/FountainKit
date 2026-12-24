@@ -35,7 +35,9 @@ public struct Speech: Equatable, Sendable {
     public let isDualDialogue: Bool
 
     /// The dialogue, parenthetical, lyric and note lines under the cue, in
-    /// document order. Empty for a cue that has nothing under it yet.
+    /// document order. Empty for a cue that has nothing under it yet. Lines
+    /// wholly in a boneyard are left out, and don't end the speech. A line
+    /// partly in one has its hidden parts on ``ParsedLine/boneyardRanges``.
     ///
     /// A blank line kept in the speech with two spaces is a dialogue line
     /// whose text is only those spaces.
@@ -43,6 +45,7 @@ public struct Speech: Equatable, Sendable {
 
     /// UTF-16 offsets spanning the cue through the end of the last line,
     /// terminator included — the extent of the whole speech in the text.
+    /// This covers any boneyard inside the speech too.
     public var range: Range<Int> {
         cue.range.lowerBound..<(lines.last?.range.upperBound ?? cue.range.upperBound)
     }
@@ -93,14 +96,21 @@ public extension FountainParser {
             index += 1
 
             var lines: [ParsedLine] = []
-            while index < parsed.endIndex, continuesSpeech(parsed[index].element) {
-                lines.append(parsed[index])
+            while index < parsed.endIndex {
+                let line = parsed[index]
+                if line.element == .boneyard {
+                    // Hidden: neither part of the speech nor the end of it.
+                    index += 1
+                    continue
+                }
+                guard continuesSpeech(line.element) else { break }
+                lines.append(line)
                 index += 1
             }
 
-            let cueText = text[utf16: cue.range].trimmed
+            let cueText = visibleText(of: cue, in: text)[...].trimmed
             speeches.append(Speech(cue: cue,
-                                   speaker: speakerName(inCueAt: cue.range, of: text),
+                                   speaker: speakerName(fromCue: cueText),
                                    lines: lines,
                                    isDualDialogue: splittingDualDialogueCaret(from: cueText).isDual))
         }
@@ -142,8 +152,8 @@ public extension FountainParser {
     /// `^` that marks dual dialogue, and extensions like `(V.O.)` or `[CONT'D]`
     /// — the same things `isCharacterCue` already ignores when deciding whether
     /// a line *is* a cue, so the two can't disagree about what the name is.
-    private static func speakerName(inCueAt range: Range<Int>, of text: String) -> String {
-        var name = text[utf16: range].trimmed
+    private static func speakerName(fromCue cue: Substring) -> String {
+        var name = cue
         if name.hasPrefix("@") { name.removeFirst() }
         if name.hasSuffix("^") { name.removeLast() }
         return String(FountainParser.removingCueExtensions(from: name).trimmed)
