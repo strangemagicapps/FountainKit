@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/strangemagicapps/FountainKit/compare/0.3.2...0.4.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* support the Fountain boneyard ([#57](https://github.com/strangemagicapps/FountainKit/issues/57))
+
+### Features
+
+* add a stage play layout to FountainEditor ([#44](https://github.com/strangemagicapps/FountainKit/issues/44)) ([6d4c160](https://github.com/strangemagicapps/FountainKit/commit/6d4c160d7a6a38dd2987f988f56ffd3178eba869))
+* follow the spec for multi-line notes and dialogue continuity ([#46](https://github.com/strangemagicapps/FountainKit/issues/46)) ([baca3aa](https://github.com/strangemagicapps/FountainKit/commit/baca3aa8e1b53bea0d0cc409001a46014c3d9c47))
+* keep action indentation, with tabs as four spaces ([#55](https://github.com/strangemagicapps/FountainKit/issues/55)) ([e8ca3ff](https://github.com/strangemagicapps/FountainKit/commit/e8ca3ff7b742590f0371636655bd75728b48d0e2))
+* mark dual dialogue on speeches and cues ([#54](https://github.com/strangemagicapps/FountainKit/issues/54)) ([82cb600](https://github.com/strangemagicapps/FountainKit/commit/82cb600e2c70714250cdfeb06c9b0e6ef04c649d))
+* parse scene numbers out of scene headings ([#53](https://github.com/strangemagicapps/FountainKit/issues/53)) ([63e33bb](https://github.com/strangemagicapps/FountainKit/commit/63e33bb151010f4f91d621007524393c2d3ea8c4))
+* require a blank line after a scene heading ([#52](https://github.com/strangemagicapps/FountainKit/issues/52)) ([9d3c93e](https://github.com/strangemagicapps/FountainKit/commit/9d3c93e7e3d05d4d87e231d6292b64f7c73bb772))
+* skip escaped emphasis markers in the editor ([#56](https://github.com/strangemagicapps/FountainKit/issues/56)) ([7092acb](https://github.com/strangemagicapps/FountainKit/commit/7092acb0f09deb2e5c9fe2011f55d789c8f12a9e))
+* support the Fountain boneyard ([#57](https://github.com/strangemagicapps/FountainKit/issues/57)) ([f124eb9](https://github.com/strangemagicapps/FountainKit/commit/f124eb98d6c576c592ac5b6efbd3e6d33e767628))
+
 ## [0.3.2](https://github.com/strangemagicapps/FountainKit/compare/0.3.1...0.3.2) (2026-12-21)
 
 
