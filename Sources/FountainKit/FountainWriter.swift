@@ -54,9 +54,10 @@
 public enum FountainWriter {
 
     /// The Fountain text for `elements`, ending with a newline. Empty for no
-    /// elements. ``FountainElement/empty`` elements are ignored.
+    /// elements. ``FountainElement/empty`` and ``FountainElement/boneyard``
+    /// elements are ignored: hidden text is not written.
     public static func write(_ elements: [ParsedElement]) -> String {
-        let elements = elements.filter { $0.kind != .empty }
+        let elements = elements.filter { $0.kind != .empty && $0.kind != .boneyard }
         guard !elements.isEmpty else { return "" }
 
         let separators = separators(for: elements)
@@ -200,7 +201,7 @@ public enum FountainWriter {
         case .note:
             return text.split(separator: "\n", omittingEmptySubsequences: false)
                 .map { $0.isEmpty ? keptBlank : String($0) }
-        case .empty, .titlePage, .parenthetical, .cue:
+        case .empty, .titlePage, .parenthetical, .cue, .boneyard:
             return [text]
         }
     }

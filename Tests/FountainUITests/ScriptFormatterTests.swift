@@ -161,6 +161,38 @@ struct ScriptFormatterTests {
         #expect(color(of: "===") == NSColor.tertiaryLabelColor)
     }
 
+    @Test func boneyardTextIsFaint() {
+        let text = "Hello /* cut */ there.\n/*\nGone.\n*/\n"
+        let (attr, _) = formatted(text)
+        func color(of needle: String) -> NSColor? {
+            attributes(attr, at: index(of: needle, in: text, attr))?.appKit.foregroundColor
+        }
+        #expect(color(of: "cut") == NSColor.tertiaryLabelColor)
+        #expect(color(of: "Gone.") == NSColor.tertiaryLabelColor)
+        #expect(color(of: "there.") == NSColor.textColor)
+    }
+
+    @Test func boneyardTextStaysFaintInANoteAndWithTheHighlight() {
+        let text = "MARY\nHello [[a /* cut */ note]] there.\n"
+        let (plain, _) = formatted(text)
+        let inNote = attributes(plain, at: index(of: "cut", in: text, plain))?.appKit.foregroundColor
+        #expect(inNote == NSColor.tertiaryLabelColor, "the boneyard colour wins over the note's")
+
+        let (highlighted, _) = formatted(text, highlightingSurtitled: true)
+        // Dialogue stays opaque with the highlight, but hidden text dims.
+        #expect(foregroundAlpha(highlighted, at: index(of: "Hello", in: text, highlighted)) == 1.0)
+        #expect(foregroundAlpha(highlighted, at: index(of: "cut", in: text, highlighted)) == 0.3)
+    }
+
+    @Test func starsInABoneyardAreNotEmphasis() {
+        // Without skipping it, `/*` would open italic and the star inside
+        // close it, leaving `*word*` unbalanced.
+        let text = "/* * */ *word*\n"
+        let (attr, _) = formatted(text)
+        let f = font(attr, at: index(of: "word", in: text, attr))
+        #expect(f?.fontDescriptor.symbolicTraits.contains(.italic) == true)
+    }
+
     @Test func sceneHeadingIsBold() {
         let text = "INT. HOUSE - DAY\n\nAction.\n"
         let (attr, _) = formatted(text)

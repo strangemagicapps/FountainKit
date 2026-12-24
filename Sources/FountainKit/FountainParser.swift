@@ -42,6 +42,11 @@ public enum FountainElement: Equatable, Sendable {
     /// ``ParsedLine/notes``. A note line inside a dialogue block does not end
     /// it.
     case note
+    /// A line wholly inside a boneyard, `/* … */`: text the writer has
+    /// hidden from the script. It is read as though it weren't there, so it
+    /// neither ends a speech nor counts as a blank line. The hidden parts of
+    /// any line are on ``ParsedLine/boneyardRanges``.
+    case boneyard
 }
 
 public extension FountainElement {
@@ -109,6 +114,8 @@ public extension FountainElement {
             "scissors"
         case .note:
             "note.text"
+        case .boneyard:
+            "eye.slash"
         }
 
     }
@@ -147,6 +154,8 @@ public extension FountainElement {
             "Page Break"
         case .note:
             "Note"
+        case .boneyard:
+            "Boneyard"
         }
     }
 }
@@ -171,10 +180,23 @@ public struct ParsedLine: Equatable, Sendable {
     /// are ``FountainElement/note`` lines.
     public let notes: [Note]
 
-    public init(range: Range<Int>, element: FountainElement, notes: [Note] = []) {
+    /// The parts of this line inside a boneyard, `/* … */`, as UTF-16
+    /// offsets, in order. Each is clamped to this line and leaves out the
+    /// line terminator, so removing them from the line's text gives what is
+    /// left once hidden text is taken out. A line wholly inside a boneyard is
+    /// a ``FountainElement/boneyard``; any other line is classified by its
+    /// visible text.
+    ///
+    /// A boneyard can sit inside a note, so these ranges can overlap a range
+    /// in ``notes``. To take both out of the line, merge the ranges first.
+    public let boneyardRanges: [Range<Int>]
+
+    public init(range: Range<Int>, element: FountainElement, notes: [Note] = [],
+                boneyardRanges: [Range<Int>] = []) {
         self.range = range
         self.element = element
         self.notes = notes
+        self.boneyardRanges = boneyardRanges
     }
 }
 
@@ -253,11 +275,25 @@ public enum FountainParser {
     /// Classify every line of `text`, returning one `ParsedLine` per line in
     /// document order.
     public static func parse(_ text: String) -> [ParsedLine] {
-        let lines = splitLines(text)
+        var lines = splitLines(text)
         guard !lines.isEmpty else { return [] }
 
+        // Hide boneyards first: everything after reads only the visible text.
+        hideBoneyards(in: &lines)
         let titlePageEnd = titlePageEndIndex(in: lines)
         let lineNotes = extractNotes(from: lines)
+        // Lines with nothing visible left once a boneyard is taken out. They
+        // are read as though they weren't there.
+        let isHidden = lines.indices.map { i in
+            lines[i].touchesBoneyard && !lineNotes[i].touchesNote
+                && lineNotes[i].remainder.trimmed.isEmpty
+        }
+        // For each line, the index of the next line that isn't hidden, so
+        // looking past a long boneyard costs nothing per line.
+        var nextVisible = Array(repeating: lines.count, count: lines.count)
+        for i in lines.indices.dropLast().reversed() {
+            nextVisible[i] = isHidden[i + 1] ? nextVisible[i + 1] : i + 1
+        }
 
         var result: [ParsedLine] = []
         result.reserveCapacity(lines.count)
@@ -265,6 +301,13 @@ public enum FountainParser {
         var inDialogue = false
 
         for i in lines.indices {
+            if isHidden[i] {
+                // Wholly in a boneyard. Leaves `inDialogue` alone.
+                result.append(ParsedLine(range: lines[i].fullRange, element: .boneyard,
+                                         boneyardRanges: lines[i].boneyardRanges))
+                continue
+            }
+
             // Classify the line as though its notes weren't there: a note never
             // changes what kind of line it sits on.
             let notes = lineNotes[i].notes
@@ -272,8 +315,10 @@ public enum FountainParser {
             let isEmpty = trimmed.isEmpty
             // Read from the previous line's classification, so that a blank
             // line kept in a speech with two spaces doesn't count as blank.
-            let prevEmpty = result.last.map { $0.element == .empty } ?? true
-            let nextEmpty = i == lines.count - 1 || lineNotes[i + 1].isBlank
+            // Look past hidden lines on both sides.
+            let prevEmpty = result.last { $0.element != .boneyard }
+                .map { $0.element == .empty } ?? true
+            let nextEmpty = nextVisible[i] == lines.count || lineNotes[nextVisible[i]].isBlank
 
             let element: FountainElement
 
@@ -285,7 +330,7 @@ public enum FountainParser {
                 // Leaves `inDialogue` alone: a note between two lines of a
                 // speech does not end the speech.
                 element = .note
-            } else if isEmpty, inDialogue, isKeptBlank(lines[i].content) {
+            } else if isEmpty, inDialogue, isKeptBlank(lines[i].visible) {
                 // Two spaces keep a blank line inside a speech, as the spec
                 // says. The line is dialogue with no text, and the speech goes on.
                 element = .dialogue
@@ -333,7 +378,8 @@ public enum FountainParser {
                 inDialogue = false
             }
 
-            result.append(ParsedLine(range: lines[i].fullRange, element: element, notes: notes))
+            result.append(ParsedLine(range: lines[i].fullRange, element: element, notes: notes,
+                                     boneyardRanges: lines[i].boneyardRanges))
         }
 
         return result
@@ -346,14 +392,14 @@ public enum FountainParser {
         for line in parse(text) {
             switch line.element {
             case .sceneHeading:
-                var heading = text[utf16: line.range].trimmed
+                var heading = visibleText(of: line, in: text)[...].trimmed
                 if heading.hasPrefix("."), !heading.hasPrefix("..") { heading.removeFirst() }
                 let (title, number) = splittingSceneNumber(from: heading)
                 items.append(OutlineItem(location: line.range.lowerBound,
                                          title: String(title.trimmed), kind: .scene,
                                          sceneNumber: number))
             case .section(let level):
-                let title = text[utf16: line.range].trimmed.drop { $0 == "#" }.trimmed
+                let title = visibleText(of: line, in: text).trimmed.drop { $0 == "#" }.trimmed
                 items.append(OutlineItem(location: line.range.lowerBound,
                                          title: String(title), kind: .section(level: level)))
             default:
@@ -367,8 +413,26 @@ public enum FountainParser {
 
     private struct Line {
         let fullRange: Range<Int>   // UTF-16 offsets, includes the line terminator
-        let content: String         // excludes the line terminator
+        /// The line's text, without the terminator. Once boneyards are hidden,
+        /// each hidden scalar is replaced by ``hiddenMark`` units of the same
+        /// UTF-16 length, so offsets into it are still offsets into the line.
+        var content: String
+        /// Whether any part of the line is inside a boneyard.
+        var touchesBoneyard = false
+        /// The parts of the line inside a boneyard, as document offsets.
+        var boneyardRanges: [Range<Int>] = []
+
+        /// The line's text with hidden text taken out.
+        var visible: String { content.filter { $0 != hiddenMark } }
+
+        /// Whether the line is blank: nothing visible, and no boneyard.
+        var isBlank: Bool { !touchesBoneyard && visible.trimmed.isEmpty }
     }
+
+    /// What stands in for hidden text in ``Line/content``. A control
+    /// character, so it is a grapheme of its own and never joins its
+    /// neighbours.
+    private static let hiddenMark: Character = "\u{0}"
 
     /// Splits `text` into lines. A line ends at `\n`, `\r\n`, `\r`, U+0085
     /// (next line), U+2028 (line separator) or U+2029 (paragraph separator);
@@ -415,6 +479,101 @@ public enum FountainParser {
         case "\n", "\r", "\u{85}", "\u{2028}", "\u{2029}": true
         default: false
         }
+    }
+
+    // MARK: - Boneyard
+
+    /// Hides each boneyard, `/* … */`, in `lines`: replaces its text in each
+    /// line's content with ``hiddenMark``s and records where it is.
+    ///
+    /// A boneyard runs from `/*` to the next `*/`, across any number of
+    /// lines, blank ones included. A `/*` with no `*/` after it is ordinary
+    /// text, so typing `/*` hides nothing until `*/` is typed. Boneyards are
+    /// found before notes, so a `[[` or `]]` inside one means nothing.
+    private static func hideBoneyards(in lines: inout [Line]) {
+        var covered = Array(repeating: [Range<String.Index>](), count: lines.count)
+        var touched = Array(repeating: false, count: lines.count)
+
+        var lineIndex = 0
+        var searchStart = lines.first?.content.startIndex
+        while lineIndex < lines.count {
+            let content = lines[lineIndex].content
+            guard let start = searchStart,
+                  let open = content[start...].firstRange(of: "/*") else {
+                lineIndex += 1
+                searchStart = lineIndex < lines.count ? lines[lineIndex].content.startIndex : nil
+                continue
+            }
+
+            // The `*/` that closes it, on this line or a later one.
+            var closeLine = lineIndex
+            var from = open.upperBound
+            var close: Range<String.Index>?
+            while closeLine < lines.count {
+                if let found = lines[closeLine].content[from...].firstRange(of: "*/") {
+                    close = found
+                    break
+                }
+                closeLine += 1
+                if closeLine < lines.count { from = lines[closeLine].content.startIndex }
+            }
+            // Unclosed: no `*/` follows, so no later `/*` can close either.
+            guard let close else { break }
+
+            if closeLine == lineIndex {
+                covered[lineIndex].append(open.lowerBound..<close.upperBound)
+            } else {
+                covered[lineIndex].append(open.lowerBound..<content.endIndex)
+                for inner in (lineIndex + 1)..<closeLine {
+                    let innerContent = lines[inner].content
+                    covered[inner].append(innerContent.startIndex..<innerContent.endIndex)
+                }
+                let last = lines[closeLine].content
+                covered[closeLine].append(last.startIndex..<close.upperBound)
+            }
+            for line in lineIndex...closeLine { touched[line] = true }
+
+            lineIndex = closeLine
+            searchStart = close.upperBound
+        }
+
+        for index in lines.indices where touched[index] {
+            let content = lines[index].content
+            let lineStart = lines[index].fullRange.lowerBound
+            func documentOffset(_ position: String.Index) -> Int {
+                lineStart + content.utf16.distance(from: content.startIndex, to: position)
+            }
+            var masked = ""
+            var position = content.startIndex
+            for range in covered[index] {
+                masked += content[position..<range.lowerBound]
+                for scalar in content[range].unicodeScalars {
+                    masked += String(repeating: hiddenMark, count: scalar.utf16.count)
+                }
+                position = range.upperBound
+            }
+            masked += content[position...]
+
+            lines[index].boneyardRanges = covered[index]
+                .filter { !$0.isEmpty }
+                .map { documentOffset($0.lowerBound)..<documentOffset($0.upperBound) }
+            lines[index].content = masked
+            lines[index].touchesBoneyard = true
+        }
+    }
+
+    /// The text of `line` in `text`, terminator included, with the parts in a
+    /// boneyard taken out.
+    static func visibleText(of line: ParsedLine, in text: String) -> String {
+        guard !line.boneyardRanges.isEmpty else { return String(text[utf16: line.range]) }
+        var visible = ""
+        var position = line.range.lowerBound
+        for hidden in line.boneyardRanges {
+            visible += text[utf16: position..<hidden.lowerBound]
+            position = hidden.upperBound
+        }
+        visible += text[utf16: position..<line.range.upperBound]
+        return visible
     }
 
     // MARK: - Notes
@@ -475,7 +634,7 @@ public enum FountainParser {
                 continue
             }
 
-            let text: String
+            var text: String
             if closeLine == lineIndex {
                 text = String(content[open.upperBound..<close.lowerBound].trimmed)
                 covered[lineIndex].append(open.lowerBound..<close.upperBound)
@@ -491,6 +650,12 @@ public enum FountainParser {
                 parts.append(last[..<close.lowerBound].trimmed)
                 covered[closeLine].append(last.startIndex..<close.upperBound)
                 text = String(parts.joined(separator: "\n").trimmed)
+            }
+            if text.contains(hiddenMark) {
+                // A boneyard inside the note: its text is not the note's.
+                text = String(text.split(separator: "\n", omittingEmptySubsequences: false)
+                    .map { $0.filter { $0 != hiddenMark }.trimmed }
+                    .joined(separator: "\n").trimmed)
             }
             let note = Note(text: text,
                             range: documentOffset(line: lineIndex, open.lowerBound)
@@ -512,6 +677,7 @@ public enum FountainParser {
                 position = range.upperBound
             }
             remainder += content[position...]
+            remainder.removeAll { $0 == hiddenMark }
             return LineNotes(notes: notes[index], remainder: remainder,
                              touchesNote: !covered[index].isEmpty)
         }
@@ -525,9 +691,8 @@ public enum FountainParser {
             return (index, close)
         }
         for next in lines.indices.dropFirst(index + 1) {
-            let content = lines[next].content
-            if content.trimmed.isEmpty, !isKeptBlank(content) { return nil }
-            if let close = content.firstRange(of: "]]") { return (next, close) }
+            if lines[next].isBlank, !isKeptBlank(lines[next].visible) { return nil }
+            if let close = lines[next].content.firstRange(of: "]]") { return (next, close) }
         }
         return nil
     }
@@ -539,12 +704,13 @@ public enum FountainParser {
     /// run of lines from the start until the first blank line, and only counts
     /// if the very first line is a `key:` pair.
     private static func titlePageEndIndex(in lines: [Line]) -> Int {
-        guard let first = lines.first,
-              isTitlePageKey(String(first.content.trimmed))
+        // Lines wholly in a boneyard above the title page don't count.
+        guard let firstIndex = lines.firstIndex(where: { !($0.touchesBoneyard && $0.visible.trimmed.isEmpty) }),
+              isTitlePageKey(String(lines[firstIndex].visible.trimmed))
         else { return 0 }
 
-        var i = 0
-        while i < lines.count, !lines[i].content.trimmed.isEmpty {
+        var i = firstIndex
+        while i < lines.count, !lines[i].isBlank {
             i += 1
         }
         return i

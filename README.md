@@ -97,6 +97,14 @@ the text the user typed.
 FountainKit follows the [Fountain syntax](https://fountain.io/syntax), with
 a few additions and some parts not yet supported.
 
+Text in a boneyard, `/* … */`, is hidden, across any number of lines,
+blank ones included. FountainKit reads the script as though it weren't
+there: a line wholly inside one is a `.boneyard` line that neither ends a
+speech nor counts as a blank line, and `ParsedLine.boneyardRanges` gives
+the hidden part of any line. Hidden text is left out of elements, speeches
+and the outline, so `FountainWriter` doesn't write it. A `/*` with no `*/`
+after it is ordinary text.
+
 A note can span several lines, but not a blank line. A blank line inside a
 speech or a note must be exactly two spaces, as the spec says. A line with
 one space, three spaces or a tab ends the speech or note, as an empty line
@@ -121,7 +129,6 @@ does.
 
 | Spec feature | What FountainKit does now | Issue |
 | --- | --- | --- |
-| Boneyard `/* … */` | Not recognised: text inside is parsed as ordinary script | [#29](https://github.com/strangemagicapps/FountainKit/issues/29) |
 | Title page keys and values | Lines are marked as title page but not split into keys and values | [#32](https://github.com/strangemagicapps/FountainKit/issues/32) |
 
 ## Editor font

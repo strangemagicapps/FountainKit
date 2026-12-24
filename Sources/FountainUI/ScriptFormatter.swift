@@ -53,6 +53,10 @@ struct ScriptFormatter {
     /// Colour of a Fountain note, whether on its own line or inside another.
     private static let noteColor = NSColor.secondaryLabelColor
 
+    /// Colour of text in a boneyard, `/* … */`: fainter than a note, since it
+    /// is hidden from the script altogether.
+    private static let boneyardColor = NSColor.tertiaryLabelColor
+
     /// Opacity applied to non-surtitled lines while ``highlightsSurtitledLines`` is on.
     private static let dimmedOpacity: CGFloat = 0.3
 
@@ -130,10 +134,11 @@ struct ScriptFormatter {
             }
 
             switch line.element {
-            case .empty, .pageBreak, .section, .synopsis:
-                break // no inline emphasis in structural lines
+            case .empty, .pageBreak, .section, .synopsis, .boneyard:
+                break // no inline emphasis in structural or hidden lines
             default:
-                applyEmphasis(in: &attr, lineRange: range)
+                let hidden = line.boneyardRanges.compactMap { self.range(of: $0, in: attr) }
+                applyEmphasis(in: &attr, lineRange: range, skipping: hidden)
             }
         }
 
@@ -147,6 +152,15 @@ struct ScriptFormatter {
             for note in line.notes {
                 guard let noteRange = range(of: note.range, in: attr) else { continue }
                 attr[noteRange].appKit.foregroundColor = noteColor
+            }
+        }
+
+        // Text in a boneyard, last, so it stays faint inside a note too.
+        let boneyardColor = highlightsSurtitledLines ? dimmed(Self.boneyardColor) : Self.boneyardColor
+        for line in lines {
+            for hidden in line.boneyardRanges {
+                guard let hiddenRange = range(of: hidden, in: attr) else { continue }
+                attr[hiddenRange].appKit.foregroundColor = boneyardColor
             }
         }
 
@@ -242,6 +256,13 @@ struct ScriptFormatter {
                 .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
                 .foregroundColor: Self.noteColor,
             ]
+
+        case .boneyard:
+            // Hidden from the script: action margin, fainter than a note.
+            return [
+                .paragraphStyle: paragraph(head: 0, tail: layout.actionRight),
+                .foregroundColor: Self.boneyardColor,
+            ]
         }
     }
 
@@ -290,11 +311,15 @@ struct ScriptFormatter {
     /// A backslash escapes the `*` or `_` straight after it, as the spec
     /// says, so `\*word\*` is not italic. The backslash stays visible too.
     ///
+    /// Characters in `hidden`, the line's boneyards, are skipped, so a `*` in
+    /// hidden text, or in the `/*` and `*/` around it, is not a marker.
+    ///
     /// Indices stay valid throughout: only attributes are mutated, never the
     /// characters, so an `AttributedString.Index` captured up front keeps
     /// pointing at the same position.
     private func applyEmphasis(in attr: inout AttributedString,
-                               lineRange: Range<AttributedString.Index>) {
+                               lineRange: Range<AttributedString.Index>,
+                               skipping hidden: [Range<AttributedString.Index>] = []) {
         let chars = attr.characters
 
         var boldStart: AttributedString.Index?
@@ -303,6 +328,11 @@ struct ScriptFormatter {
 
         var i = lineRange.lowerBound
         while i < lineRange.upperBound {
+            // A marker in a boneyard means nothing, and nor do `/*` and `*/`.
+            if let skipped = hidden.first(where: { $0.contains(i) }) {
+                i = skipped.upperBound
+                continue
+            }
             let c = chars[i]
             if c == "\\" {
                 // Skip the marker this escapes, if there is one.
