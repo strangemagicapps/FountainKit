@@ -128,6 +128,19 @@ final class GutterTextView: NSTextView {
         }
     }
 
+    // MARK: - Replace All
+
+    /// Keeps the user's place when a Replace All is undone or redone.
+    private lazy var replaceAllSelection = ReplaceAllSelection(textView: self)
+
+    override func shouldChangeText(inRanges affectedRanges: [NSValue], replacementStrings: [String]?) -> Bool {
+        let shouldChange = super.shouldChangeText(inRanges: affectedRanges, replacementStrings: replacementStrings)
+        if shouldChange, allowsUndo, affectedRanges.count > 1, let replacementStrings {
+            replaceAllSelection.willReplace(affectedRanges.map(\.rangeValue), with: replacementStrings)
+        }
+        return shouldChange
+    }
+
     // MARK: - Margin marks
 
     /// Records the marks whose location is in the fragment's paragraph, as
