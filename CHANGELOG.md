@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.5.0](https://github.com/strangemagicapps/FountainKit/compare/0.4.0...0.5.0) (2026-12-25)
+
+
+### Features
+
+* add a find bar to the editor ([6bbef92](https://github.com/strangemagicapps/FountainKit/commit/6bbef928eb419d2f547e540bd1eae7bb877b73e1))
+
+
+### Bug Fixes
+
+* pass the text to the host after undo and redo ([6bbef92](https://github.com/strangemagicapps/FountainKit/commit/6bbef928eb419d2f547e540bd1eae7bb877b73e1))
+
 ## [0.4.0](https://github.com/strangemagicapps/FountainKit/compare/0.3.2...0.4.0) (2026-12-24)
 
 
