@@ -5,6 +5,7 @@
 //  The bridge forwards requests from SwiftUI to the editor's text view.
 //
 
+import AppKit
 import Testing
 @testable import FountainUI
 
@@ -23,5 +24,20 @@ struct EditorBridgeTests {
 
     @Test func breakUndoCoalescingDoesNothingBeforeTheEditorAppears() {
         EditorBridge().breakUndoCoalescing()
+    }
+
+    @Test func performFindActionCallsTheTextViewHandler() {
+        let bridge = EditorBridge()
+        var actions: [NSTextFinder.Action] = []
+        bridge.findHandler = { actions.append($0) }
+
+        bridge.performFindAction(.showFindInterface)
+        bridge.performFindAction(.nextMatch)
+
+        #expect(actions == [.showFindInterface, .nextMatch])
+    }
+
+    @Test func performFindActionDoesNothingBeforeTheEditorAppears() {
+        EditorBridge().performFindAction(.showFindInterface)
     }
 }

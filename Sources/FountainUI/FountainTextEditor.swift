@@ -25,6 +25,7 @@ public final class EditorBridge {
 
     @ObservationIgnored fileprivate var scrollHandler: ((Int) -> Void)?
     @ObservationIgnored var undoCoalescingHandler: (() -> Void)?
+    @ObservationIgnored var findHandler: ((NSTextFinder.Action) -> Void)?
 
     public init() {}
 
@@ -45,6 +46,15 @@ public final class EditorBridge {
     /// `snapshot(contentType:)`.
     public func breakUndoCoalescing() {
         undoCoalescingHandler?()
+    }
+
+    /// Perform a find action in the editor's find bar, such as
+    /// `.showFindInterface`, `.nextMatch` or `.hideFindInterface`.
+    ///
+    /// Call this from the host's menu commands. It works wherever the keyboard
+    /// focus is in the window, for example in the navigator.
+    public func performFindAction(_ action: NSTextFinder.Action) {
+        findHandler?(action)
     }
 }
 
@@ -139,6 +149,8 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.isRichText = true
         textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.usesFontPanel = false
         textView.allowsDocumentBackgroundColorChange = false
 
@@ -178,6 +190,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         }
         bridge.undoCoalescingHandler = { [weak textView] in
             textView?.breakUndoCoalescing()
+        }
+        bridge.findHandler = { [weak coordinator = context.coordinator] action in
+            coordinator?.performFindAction(action)
         }
         bridge.caretLocation = textView.selectedRange().location
 
@@ -316,6 +331,14 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView else { return }
             bridge?.caretLocation = textView.selectedRange().location
+        }
+
+        /// Send `action` to the text view the way a Find menu item does: AppKit
+        /// reads the action from the tag of the sender.
+        func performFindAction(_ action: NSTextFinder.Action) {
+            let sender = NSMenuItem()
+            sender.tag = action.rawValue
+            textView?.performTextFinderAction(sender)
         }
 
         /// Move the caret to `location`, scroll it into view, and focus the
