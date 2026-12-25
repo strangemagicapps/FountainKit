@@ -164,6 +164,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         ]
 
         textView.string = text
+        context.coordinator.syncedText = textView.string
         textView.gutterLabelStyle = gutterLabelStyle
         textView.showsElementGutter = showsElementGutter
         context.coordinator.restyle()
@@ -233,6 +234,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         // caret, selection and undo stack.
         if textView.string != text {
             textView.string = text
+            context.coordinator.syncedText = textView.string
             context.coordinator.restyle()
         }
 
@@ -251,14 +253,45 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         var gutterLabelStyle: GutterLabelStyle?
         var bridge: EditorBridge?
 
+        /// The text the text view and the host last agreed on. If the text
+        /// view's string differs, the text view changed without telling us.
+        var syncedText: String
+
         init(text: Binding<String>) {
             self.text = text
+            syncedText = text.wrappedValue
+            super.init()
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(undoManagerDidChangeText), name: name, object: nil)
+            }
         }
 
         func textDidChange(_ notification: Notification) {
+            sendTextToHost()
+        }
+
+        /// Restyle the text view's text and pass it to the host.
+        private func sendTextToHost() {
             guard let textView else { return }
             restyle()
-            text.wrappedValue = textView.string
+            syncedText = textView.string
+            text.wrappedValue = syncedText
+        }
+
+        /// Pass the text to the host after an undo or a redo. With TextKit 2,
+        /// `NSTextView` changes its text then without calling
+        /// `textDidChange(_:)`, so the host would keep the undone text.
+        ///
+        /// The window's undo manager also holds the host's own actions. Those
+        /// leave the text view as it was, with text that may now be older than
+        /// the host's, so it must not be sent.
+        @objc private func undoManagerDidChangeText(_ notification: Notification) {
+            guard let textView,
+                  let undoManager = notification.object as? UndoManager,
+                  undoManager === textView.undoManager,
+                  textView.string != syncedText else { return }
+            sendTextToHost()
         }
 
         /// Re-derive screenplay styling from the current text and apply it to
