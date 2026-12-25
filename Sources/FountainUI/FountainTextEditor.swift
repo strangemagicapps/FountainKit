@@ -25,6 +25,7 @@ public final class EditorBridge {
 
     @ObservationIgnored fileprivate var scrollHandler: ((Int) -> Void)?
     @ObservationIgnored var undoCoalescingHandler: (() -> Void)?
+    @ObservationIgnored var findHandler: ((NSTextFinder.Action) -> Void)?
 
     public init() {}
 
@@ -45,6 +46,15 @@ public final class EditorBridge {
     /// `snapshot(contentType:)`.
     public func breakUndoCoalescing() {
         undoCoalescingHandler?()
+    }
+
+    /// Perform a find action in the editor's find bar, such as
+    /// `.showFindInterface`, `.nextMatch` or `.hideFindInterface`.
+    ///
+    /// Call this from the host's menu commands. It works wherever the keyboard
+    /// focus is in the window, for example in the navigator.
+    public func performFindAction(_ action: NSTextFinder.Action) {
+        findHandler?(action)
     }
 }
 
@@ -139,6 +149,8 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         textView.delegate = context.coordinator
         textView.isRichText = true
         textView.allowsUndo = true
+        textView.usesFindBar = true
+        textView.isIncrementalSearchingEnabled = true
         textView.usesFontPanel = false
         textView.allowsDocumentBackgroundColorChange = false
 
@@ -164,6 +176,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         ]
 
         textView.string = text
+        context.coordinator.syncedText = textView.string
         textView.gutterLabelStyle = gutterLabelStyle
         textView.showsElementGutter = showsElementGutter
         context.coordinator.restyle()
@@ -177,6 +190,9 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         }
         bridge.undoCoalescingHandler = { [weak textView] in
             textView?.breakUndoCoalescing()
+        }
+        bridge.findHandler = { [weak coordinator = context.coordinator] action in
+            coordinator?.performFindAction(action)
         }
         bridge.caretLocation = textView.selectedRange().location
 
@@ -233,6 +249,7 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         // caret, selection and undo stack.
         if textView.string != text {
             textView.string = text
+            context.coordinator.syncedText = textView.string
             context.coordinator.restyle()
         }
 
@@ -251,14 +268,45 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         var gutterLabelStyle: GutterLabelStyle?
         var bridge: EditorBridge?
 
+        /// The text the text view and the host last agreed on. If the text
+        /// view's string differs, the text view changed without telling us.
+        var syncedText: String
+
         init(text: Binding<String>) {
             self.text = text
+            syncedText = text.wrappedValue
+            super.init()
+            for name in [Notification.Name.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(undoManagerDidChangeText), name: name, object: nil)
+            }
         }
 
         func textDidChange(_ notification: Notification) {
+            sendTextToHost()
+        }
+
+        /// Restyle the text view's text and pass it to the host.
+        private func sendTextToHost() {
             guard let textView else { return }
             restyle()
-            text.wrappedValue = textView.string
+            syncedText = textView.string
+            text.wrappedValue = syncedText
+        }
+
+        /// Pass the text to the host after an undo or a redo. With TextKit 2,
+        /// `NSTextView` changes its text then without calling
+        /// `textDidChange(_:)`, so the host would keep the undone text.
+        ///
+        /// The window's undo manager also holds the host's own actions. Those
+        /// leave the text view as it was, with text that may now be older than
+        /// the host's, so it must not be sent.
+        @objc private func undoManagerDidChangeText(_ notification: Notification) {
+            guard let textView,
+                  let undoManager = notification.object as? UndoManager,
+                  undoManager === textView.undoManager,
+                  textView.string != syncedText else { return }
+            sendTextToHost()
         }
 
         /// Re-derive screenplay styling from the current text and apply it to
@@ -283,6 +331,14 @@ struct FountainTextViewRepresentable: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard let textView else { return }
             bridge?.caretLocation = textView.selectedRange().location
+        }
+
+        /// Send `action` to the text view the way a Find menu item does: AppKit
+        /// reads the action from the tag of the sender.
+        func performFindAction(_ action: NSTextFinder.Action) {
+            let sender = NSMenuItem()
+            sender.tag = action.rawValue
+            textView?.performTextFinderAction(sender)
         }
 
         /// Move the caret to `location`, scroll it into view, and focus the

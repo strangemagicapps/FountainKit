@@ -171,6 +171,24 @@ Call `EditorBridge.breakUndoCoalescing()` each time the document is saved,
 including autosaves. In a SwiftUI `Document`, `snapshot(contentType:)` runs on
 the main actor at every save, so it is a good place to call it.
 
+After an undo or a redo, the editor passes its text to your `text` binding. An
+undo of your own action, in the same undo manager, doesn't touch the binding.
+
+## Find
+
+The editor has the standard macOS find bar, with incremental search. SwiftUI
+doesn't add a Find menu by itself, so add your own commands and call
+`EditorBridge.performFindAction(_:)`:
+
+```swift
+Button("Find…") { bridge.performFindAction(.showFindInterface) }
+    .keyboardShortcut("f")
+Button("Find Next") { bridge.performFindAction(.nextMatch) }
+    .keyboardShortcut("g")
+```
+
+The find bar always has a Replace checkbox. Replace All is one undo step.
+
 ## Element-type gutter
 
 `FountainEditor` can label each paragraph with the element type the parser
