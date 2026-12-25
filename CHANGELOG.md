@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.1](https://github.com/strangemagicapps/FountainKit/compare/0.5.0...0.5.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* keep the user's place when a Replace All is undone or redone ([#62](https://github.com/strangemagicapps/FountainKit/issues/62)) ([a025f4b](https://github.com/strangemagicapps/FountainKit/commit/a025f4b50bc4fd21693a6a1e02d42711b006c141))
+
 ## [0.5.0](https://github.com/strangemagicapps/FountainKit/compare/0.4.0...0.5.0) (2026-12-25)
 
 
